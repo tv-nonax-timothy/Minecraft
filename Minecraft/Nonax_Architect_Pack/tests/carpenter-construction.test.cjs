@@ -104,6 +104,96 @@ function tick(autoMove = true) {
 
 function reset() { jobs.clear(); properties.clear(); entities.clear(); events.length = 0; warnings.length = 0; system.currentTick = 0; }
 
+function damagedScaffoldJob(workerCount = 1) {
+  const dim = dimension(), workers = Array.from({ length: workerCount }, (_, i) => actor(`damaged-${i}`, dim));
+  const job = makeJob(dim, workers, workerCount === 1 ? 2 : 3);
+  job.bp.size.x = 40;
+  for (const x of [-2, 41]) for (let layer = 0; layer < 4; layer++) job.temp.push({
+    id: "minecraft:scaffolding", pos: { x, y: 1 + layer, z: -2 }, layer
+  });
+  job.queue = Array.from({ length: 240 }, (_, i) =>
+    ({ pos: { x: i % 40, y: 1 + Math.floor(i / 40), z: 0 }, id: "minecraft:planks" }));
+  carpenters = workers;
+  jobs.set(job.player.id, job);
+  initializeCarpenters(job);
+  return { dim, workers, job };
+}
+
+for (const state of ["moving", "working"]) {
+  reset();
+  const { dim, workers, job } = damagedScaffoldJob();
+  for (let i = 0; i < 1000; i++) {
+    tick(state !== "moving" || !job.carpenterDestination || job.carpenterDestination.target.y === 1);
+    if (state === "moving" && job.carpenterDestination?.target.y > 1) break;
+    if (state === "working" && !job.carpenterMoves && job.carpenterPositions[0]?.y > 1) break;
+  }
+  const position = state === "moving" ? job.carpenterDestination.target : job.carpenterPositions[0];
+  assert(position?.y > 1, `expected scaffold ${state}`);
+  const broken = { x: Math.floor(position.x), y: 1, z: Math.floor(position.z) };
+  dim.getBlock(broken).typeId = "minecraft:air";
+  forgetChangedTemporary({ block: { location: broken }, dimension: dim });
+  const before = job.index;
+  tick();
+  assert(warnings.some((line) => line.includes("carpenter fallback to ground")));
+  assert.deepEqual(workers[0].location, { ...job.carpenterGround[0] });
+  assert(job.carpenterGroundOnly.has(0));
+  for (let i = 0; i < 2000 && job.phase !== "celebrating"; i++) tick();
+  assert.equal(job.phase, "celebrating", warnings.join("\n"));
+  assert.equal(job.index, 240);
+  assert(job.index > before);
+  assert(warnings.some((line) => line.includes("job end: ok=true")));
+  assert(!warnings.some((line) => line.includes("job end: ok=false")));
+}
+
+{
+  reset();
+  const { dim, workers, job } = damagedScaffoldJob(2);
+  for (let i = 0; i < 1000; i++) {
+    tick();
+    if (job.carpenterMoves?.started && job.carpenterMoves.index === 1 && job.carpenterPositions[0]?.y > 1) break;
+  }
+  assert(job.carpenterMoves?.started && job.carpenterMoves.index === 1);
+  const position = job.carpenterPositions[0];
+  const broken = { x: Math.floor(position.x), y: 1, z: Math.floor(position.z) };
+  dim.getBlock(broken).typeId = "minecraft:air";
+  forgetChangedTemporary({ block: { location: broken }, dimension: dim });
+  tick();
+  assert(job.carpenterGroundOnly.has(0));
+  assert.deepEqual(workers[0].location, { ...job.carpenterGround[0] });
+  for (let i = 0; i < 2000 && job.phase !== "celebrating"; i++) tick();
+  assert.equal(job.phase, "celebrating", warnings.join("\n"));
+  assert(!job.carpenterGroundOnly.has(1), `unaffected carpenter should retain scaffold access\n${warnings.join("\n")}`);
+}
+
+{
+  reset();
+  const { workers, job } = damagedScaffoldJob();
+  for (let i = 0; i < 1000 && !(job.carpenterDestination?.target.y > 1); i++) tick();
+  assert(job.carpenterDestination?.target.y > 1);
+  workers[0].isOnGround = false;
+  for (let i = 0; i < 800 && !job.carpenterGroundOnly?.has(0); i++) tick(false);
+  assert(job.carpenterGroundOnly?.has(0), "unconfirmed scaffold landing should fall back to ground");
+  assert.deepEqual(workers[0].location, { ...job.carpenterGround[0] });
+  workers[0].isOnGround = true;
+  for (let i = 0; i < 2000 && job.phase !== "celebrating"; i++) tick();
+  assert.equal(job.phase, "celebrating", warnings.join("\n"));
+  assert.equal(job.index, 240);
+}
+
+{
+  reset();
+  const { dim, workers, job } = damagedScaffoldJob();
+  for (let i = 0; i < 1000 && !(job.carpenterDestination?.target.y > 1); i++) tick();
+  assert(job.carpenterDestination?.target.y > 1);
+  const target = job.carpenterDestination.target, ground = job.carpenterGround[0];
+  dim.getBlock({ x: Math.floor(target.x), y: 1, z: Math.floor(target.z) }).typeId = "minecraft:air";
+  dim.getBlock({ x: Math.floor(ground.x), y: ground.y - 1, z: Math.floor(ground.z) }).typeId = "minecraft:air";
+  const before = workers[0].location;
+  tick(false);
+  assert.equal(workers[0].location, before, "must not teleport to unsafe ground");
+  assert(warnings.some((line) => line.includes("大工の地上退避先が安全ではありません")));
+}
+
 {
   reset();
   const dim = dimension(-61), worker = actor("deep", dim), job = makeJob(dim, [worker], 2);
@@ -159,6 +249,7 @@ function reset() { jobs.clear(); properties.clear(); entities.clear(); events.le
   assert(events.some((e) => e.includes("worker:nonax:start_carpenter_work")));
   const lower = events.findIndex((e) => e.includes("block:-2,1,-2:minecraft:scaffolding"));
   const upper = events.findIndex((e) => e.includes(",2,-2:minecraft:scaffolding"));
+  for (let i = 0; i < 62; i++) tick();
   const cleanup = events.findIndex((e) => e.includes(",2,-2:minecraft:air"));
   assert(lower >= 0 && upper > lower && cleanup > upper);
   const travels = events.map((e, i) => e.includes("worker:nonax:start_carpenter_travel") ? i : -1).filter((i) => i >= 0);
@@ -166,7 +257,6 @@ function reset() { jobs.clear(); properties.clear(); entities.clear(); events.le
   assert(events.some((e) => e.includes(":-1.5,2,-1.5")));
   assert(events.some((e) => e.includes(",3,-1.5")));
   assert.equal(worker.getDynamicProperty("nonax:carpenter_recovery"), undefined);
-  for (let i = 0; i < 62; i++) tick();
   assert(!jobs.has(job.player.id));
   assert(events.includes("reconcile"));
 }
@@ -228,6 +318,8 @@ function reset() { jobs.clear(); properties.clear(); entities.clear(); events.le
   worker.isOnGround = true;
   for (let i = 0; i < 10 && job.phase !== "celebrating"; i++) tick();
   assert.equal(job.phase, "celebrating");
+  assert.equal(dim.getBlock(job.temp[0].pos).typeId, "minecraft:scaffolding");
+  for (let i = 0; i < 62; i++) tick();
   assert.equal(dim.getBlock(job.temp[0].pos).typeId, "minecraft:air");
 }
 
@@ -242,7 +334,7 @@ function reset() { jobs.clear(); properties.clear(); entities.clear(); events.le
   initializeCarpenters(job);
   while (job.phase !== "build") tick();
   worker.isOnGround = false;
-  for (let i = 0; i < 140 && jobs.has(job.player.id); i++) tick();
+  for (let i = 0; i < 220 && jobs.has(job.player.id); i++) tick();
   assert(!jobs.has(job.player.id));
   assert.equal(dim.getBlock(job.temp[0].pos).typeId, "minecraft:air");
   assert(worker.getDynamicProperty("nonax:carpenter_recovery"));
@@ -410,22 +502,27 @@ for (const count of [2, 4]) {
   const beforeFinish = events.length;
   finishJob(job, true);
   for (const worker of workers) {
-    assert(events.slice(beforeFinish).some((e) => e.includes(`${worker.id}:nonax:start_carpenter_work`)));
+    assert(events.slice(beforeFinish).some((e) => e.includes(`${worker.id}:nonax:wait_carpenter`)));
   }
   for (let i = 0; i < 50 && job.carpenterMoves?.index < 1; i++) tick();
   assert.equal(job.carpenterMoves.index, 1);
   workers[0].location.x += 2;
   for (let i = 0; i < 100 && job.phase !== "celebrating"; i++) tick();
   assert.equal(job.phase, "celebrating", JSON.stringify(warnings));
+  for (const worker of workers) {
+    assert(Math.hypot(worker.location.x - job.architect.location.x,
+      worker.location.y - job.architect.location.y, worker.location.z - job.architect.location.z) <= 6);
+  }
   assert(warnings.some((line) => line.includes("carpenter evacuation position restored: id=evacuate-0")));
   assert(warnings.some((line) => line.includes("job end: ok=true placed=1/1")));
   assert.equal(events.filter((e) => e === "credit").length, 1);
-  assert.equal(dim.getBlock(scaffold.pos).typeId, "minecraft:air");
+  assert.equal(dim.getBlock(scaffold.pos).typeId, "minecraft:scaffolding");
   for (const worker of workers) {
     assert.equal(worker.getDynamicProperty("nonax:carpenter_recovery"), undefined);
     assert(events.some((e) => e.includes(`${worker.id}:nonax:celebrate`)));
   }
   for (let i = 0; i < 62; i++) tick();
+  assert.equal(dim.getBlock(scaffold.pos).typeId, "minecraft:air");
   assert(!jobs.has(job.player.id));
   assert(events.includes("reconcile"));
 }
@@ -453,6 +550,7 @@ for (const count of [2, 4]) {
   worker.isOnGround = true;
   for (let i = 0; i < 10 && job.phase !== "celebrating"; i++) tick();
   assert.equal(job.phase, "celebrating");
+  for (let i = 0; i < 62; i++) tick();
   assert.equal(dim.getBlock(scaffold.pos).typeId, "minecraft:air");
   assert.equal(events.filter((e) => e === "credit").length, 1);
 }
@@ -515,6 +613,47 @@ for (const count of [2, 4]) {
   for (let i = 0; i < 10; i++) tick(false);
   assert(events.some((e) => e.includes(":minecraft:planks:")));
   assert(!warnings.some((e) => e.includes("carpenter travel timed out")));
+}
+
+{
+  reset();
+  const dim = dimension(), worker = actor("level-travel", dim), job = makeJob(dim, [worker], 2);
+  carpenters = [worker];
+  job.phase = "level";
+  job.levelIndex = 1;
+  job.levelOps = Array.from({ length: 41 }, (_, x) => ({ pos: { x, y: 1, z: 8 }, id: "minecraft:air" }));
+  job.queue = Array.from({ length: 10 }, (_, x) => ({ pos: { x, y: 1, z: 0 }, id: "minecraft:planks" }));
+  jobs.set(job.player.id, job);
+  initializeCarpenters(job);
+  for (let i = 0; i < 10; i++) tick(false);
+  assert(job.carpenterDestination, "movement should begin during leveling");
+  assert(!events.some((e) => e.includes("level-travel:nonax:start_carpenter_work")));
+  for (let i = 0; i < 100 && job.phase !== "build"; i++) tick(false);
+  assert.equal(job.phase, "build");
+  assert(!events.some((e) => e.includes("level-travel:nonax:start_carpenter_work")));
+  for (let i = 0; i < 20; i++) tick(false);
+  assert(events.some((e) => e.includes(":minecraft:planks:")), "construction must not wait for arrival");
+  for (let i = 0; i < 200 && !events.some((e) => e.includes("level-travel:nonax:start_carpenter_work")); i++) tick();
+  assert(events.some((e) => e.includes("level-travel:nonax:start_carpenter_work")));
+}
+
+{
+  reset();
+  const dim = dimension(), worker = actor("walking", dim), job = makeJob(dim, [worker], 2);
+  job.queue = Array.from({ length: 150 }, (_, x) => ({ pos: { x, y: 1, z: 0 }, id: "minecraft:planks" }));
+  carpenters = [worker];
+  jobs.set(job.player.id, job);
+  initializeCarpenters(job);
+  tick(false);
+  const target = job.carpenterDestination.target;
+  const start = { ...worker.location };
+  for (let i = 0; i < 70; i++) {
+    const fraction = Math.min(0.7, (i + 1) / 100);
+    worker.location = { x: start.x + (target.x - start.x) * fraction,
+      y: target.y, z: start.z + (target.z - start.z) * fraction };
+    tick(false);
+  }
+  assert(!events.some((e) => e.includes("walking:teleport")), "progressing worker should not time out at 60 ticks");
 }
 
 {

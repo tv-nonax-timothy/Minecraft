@@ -28,11 +28,19 @@ const { jobs, tickJobs, summonArchitectToSite, findNearestArchitect } = context.
   const architect = JSON.parse(fs.readFileSync(path.join(entityDir, "nonax_architect.json"), "utf8"))["minecraft:entity"];
   const marker = JSON.parse(fs.readFileSync(path.join(entityDir, "nonax_architect_destination.json"), "utf8"))["minecraft:entity"];
   const follow = architect.component_groups["nonax:traveling"]["minecraft:behavior.follow_mob"];
+  assert(architect.components["minecraft:follow_range"].value >= follow.search_range);
   assert(marker.components["minecraft:type_family"].family.includes("mob"));
   assert(marker.components["minecraft:type_family"].family.includes(follow.filters.value));
   assert.equal(marker.components["minecraft:physics"].has_gravity, false);
   assert.equal(marker.components["minecraft:physics"].has_collision, false);
   assert.deepEqual(follow.control_flags, ["move", "look", "jump"]);
+  const waiting = architect.component_groups["nonax:waiting_at_site"];
+  assert.equal(waiting["minecraft:movement"].value, 0);
+  assert.equal(waiting["minecraft:mark_variant"].value, 0);
+  assert(architect.events["nonax:wait_at_site"].add.component_groups.includes("nonax:waiting_at_site"));
+  for (const event of ["nonax:start_work", "nonax:stop_work", "nonax:celebrate", "nonax:start_travel"]) {
+    assert(architect.events[event].remove.component_groups.includes("nonax:waiting_at_site"));
+  }
 }
 
 function makeDimension() {
@@ -110,7 +118,7 @@ function reset() {
   assert.equal(job.phase, "arrive");
   assert.equal(job.arriveTick, 131);
   assert.equal(dimension.markers[0].isValid, false);
-  assert.deepEqual(actor.events, ["nonax:start_travel", "nonax:stop_work", "nonax:start_travel", "nonax:stop_work"]);
+  assert.deepEqual(actor.events, ["nonax:start_travel", "nonax:stop_work", "nonax:start_travel", "nonax:wait_at_site"]);
   assert.equal(actor.teleports.length, 0);
   system.currentTick = 130;
   tickJobs();
@@ -127,7 +135,7 @@ function reset() {
   assert.equal(dimension.markers.length, 0);
   assert.equal(actor.teleports.length, 0);
   assert.equal(job.messages.length, 0);
-  assert.deepEqual(actor.events, ["nonax:stop_work"]);
+  assert.deepEqual(actor.events, ["nonax:wait_at_site"]);
 }
 
 {

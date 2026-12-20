@@ -1,0 +1,131 @@
+﻿08:29:44[Scripting][verbose]-Plugin Discovered [Nonax Architect Pack (Behavior)] PackId [fc1930a5-3aeb-4de0-a20d-9f61476e9fb7_0.1.0] ModuleId [49818f7d-74d7-45c0-aebb-c7baca5b012a]
+08:29:44[Scripting][warning]-[nonax:architect] script loaded
+08:29:57[Scripting][warning]-[nonax:workbench] follow slot released: slot=1
+08:29:57[Scripting][warning]-[nonax:workbench] recovered: id=workbench-1 mode=Survival
+08:30:11[Scripting][warning]-[nonax:workbench] placed: id=workbench-1 pos=minecraft:overworld:247,-60,92 restored=true
+08:30:12[Scripting][warning]-[nonax:workbench] summoned: id=workbench-1 actor=-197568495606 count=21
+08:30:13[Scripting][warning]-[nonax:workbench] carpenter summoned: id=workbench-1 architect=-197568495606 actor=-197568495605 rank=4
+08:30:13[Scripting][warning]-[nonax:workbench] carpenter follow assigned: workbench=workbench-1 architect=-197568495606 slot=1
+08:30:14[Scripting][warning]-[nonax:workbench] carpenter summoned: id=workbench-1 architect=-197568495606 actor=-197568495604 rank=4
+08:30:16[Scripting][warning]-[nonax:workbench] carpenter summoned: id=workbench-1 architect=-197568495606 actor=-197568495603 rank=4
+08:30:47[Scripting][warning]-[nonax:architect] architect travel: start=251.1,-60.0,91.3 target=251.5,-60,75.5
+08:30:47[Scripting][warning]-[nonax:architect] job start: nonax:blueprint_lv4 structure=mystructure:nonax_lv4_house blocks=2093 rotation=180 size=23x19x20 level=460 architect=yes player=Timothy Nonax
+08:30:51[Scripting][warning]-[nonax:architect] architect arrived on foot
+08:30:52[Scripting][warning]-[nonax:architect] site sign: pos=238,-60,74 side=south preferred=south offset=0
+08:30:53[Scripting][warning]-[nonax:architect] carpenters participating: count=3 rank=4 speed=1.75
+08:30:53[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=252.5,-60,76.5
+08:30:55[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:30:56[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=223.5,-60,49.5
+08:30:59[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:30:59[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-60,76.5
+08:31:29[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=252.5,-60,76.5
+08:31:35[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:31:36[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:31:38[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:31:38[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:31:39[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:31:39[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:31:39[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:31:40[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:31:40[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:31:40[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:31:50[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:32:35[Scripting][warning]-[nonax:architect] carpenter marker unavailable; moved to verified position: id=-197568495605
+08:32:35[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-59,51.5
+08:32:41[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:32:41[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-59,51.5
+08:32:50[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:32:51[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-58,74.5
+08:32:54[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:32:54[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-58,51.5
+08:32:57[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:32:57[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-58,51.5
+08:33:00[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:33:00[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-57,74.5
+08:33:03[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:33:03[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-57,51.5
+08:33:06[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:33:07[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-57,51.5
+08:33:10[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:33:10[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-56,74.5
+08:33:13[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:33:13[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-56,51.5
+08:33:16[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:33:16[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-56,51.5
+08:33:19[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:33:19[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-55,74.5
+08:33:22[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:33:23[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-55,51.5
+08:33:26[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:33:26[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-55,51.5
+08:33:29[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:33:54[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-54,74.5
+08:33:57[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:33:57[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-54,51.5
+08:34:00[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:34:00[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-54,51.5
+08:34:03[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:34:06[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-53,74.5
+08:34:09[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:34:09[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-53,51.5
+08:34:12[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:34:12[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-53,51.5
+08:34:15[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:34:16[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-52,74.5
+08:34:19[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:34:19[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-52,51.5
+08:34:22[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:34:22[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-52,51.5
+08:34:25[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:34:26[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-51,74.5
+08:34:29[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:34:29[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-51,51.5
+08:34:32[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:34:32[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-51,51.5
+08:34:35[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:34:38[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-50,74.5
+08:34:41[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:34:42[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-50,51.5
+08:34:45[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:34:45[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-50,51.5
+08:34:48[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:34:56[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-49,74.5
+08:34:59[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:34:59[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-49,51.5
+08:35:02[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:35:02[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-49,51.5
+08:35:05[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:35:14[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-48,74.5
+08:35:17[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:35:17[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-48,51.5
+08:35:20[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:35:20[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-48,51.5
+08:35:23[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:35:24[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-47,74.5
+08:35:27[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:35:27[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-47,51.5
+08:35:30[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:35:30[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-47,51.5
+08:35:33[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:35:35[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-46,74.5
+08:35:38[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:35:38[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-46,51.5
+08:35:41[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:35:41[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-46,51.5
+08:35:44[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:35:46[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-45,74.5
+08:35:49[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495605
+08:35:49[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=225.5,-45,51.5
+08:35:52[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:35:52[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-45,51.5
+08:35:55[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:35:59[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=251.5,-44,74.5
+08:36:00[Scripting][warning]-[nonax:architect] tick error: Error: 大工の移動先が安全ではありません: 251.5,-44,74.5
+08:36:00[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495605 target=252.5,-60,76.5
+08:36:04[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495604 target=223.5,-60,49.5
+08:36:07[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495604
+08:36:08[Scripting][warning]-[nonax:architect] carpenter travel: id=-197568495603 target=251.5,-60,76.5
+08:36:11[Scripting][warning]-[nonax:architect] carpenter travel timed out; teleported: id=-197568495603
+08:36:11[Scripting][warning]-[nonax:architect] carpenter evacuation position restored: id=-197568495605
+08:36:11[Scripting][warning]-[nonax:architect] job end: ok=false placed=1897/2093 reason=処理に失敗しました: Error: 大工の移動先が安全ではありません: 251.5,-44,74.5
+08:36:11[Scripting][warning]-[nonax:architect] temp cleanup: removed=123 skipped=30

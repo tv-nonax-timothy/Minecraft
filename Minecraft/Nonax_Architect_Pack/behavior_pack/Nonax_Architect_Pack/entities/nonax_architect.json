@@ -66,6 +66,14 @@
           "value": 0
         }
       },
+      "nonax:waiting_at_site": {
+        "minecraft:movement": {
+          "value": 0
+        },
+        "minecraft:mark_variant": {
+          "value": 0
+        }
+      },
       "nonax:working": {
         "minecraft:movement": {
           "value": 0
@@ -159,6 +167,10 @@
       "minecraft:home": {
         "restriction_radius": 16,
         "restriction_type": "random_movement"
+      },
+      "minecraft:follow_range": {
+        "value": 80,
+        "max": 80
       },
       "minecraft:jump.static": {},
       "minecraft:movement": {
@@ -273,7 +285,8 @@
           "component_groups": [
             "nonax:idle",
             "nonax:traveling",
-            "nonax:celebrating"
+            "nonax:celebrating",
+            "nonax:waiting_at_site"
           ]
         },
         "add": {
@@ -287,7 +300,8 @@
           "component_groups": [
             "nonax:working",
             "nonax:traveling",
-            "nonax:celebrating"
+            "nonax:celebrating",
+            "nonax:waiting_at_site"
           ]
         },
         "add": {
@@ -296,12 +310,28 @@
           ]
         }
       },
+      "nonax:wait_at_site": {
+        "remove": {
+          "component_groups": [
+            "nonax:idle",
+            "nonax:working",
+            "nonax:traveling",
+            "nonax:celebrating"
+          ]
+        },
+        "add": {
+          "component_groups": [
+            "nonax:waiting_at_site"
+          ]
+        }
+      },
       "nonax:celebrate": {
         "remove": {
           "component_groups": [
             "nonax:idle",
             "nonax:working",
-            "nonax:traveling"
+            "nonax:traveling",
+            "nonax:waiting_at_site"
           ]
         },
         "add": {
@@ -315,7 +345,8 @@
           "component_groups": [
             "nonax:idle",
             "nonax:working",
-            "nonax:celebrating"
+            "nonax:celebrating",
+            "nonax:waiting_at_site"
           ]
         },
         "add": {

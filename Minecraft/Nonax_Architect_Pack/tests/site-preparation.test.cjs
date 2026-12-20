@@ -21,8 +21,19 @@ const context = vm.createContext({
 });
 const source = fs.readFileSync(path.join(__dirname, "../behavior_pack/Nonax_Architect_Pack/scripts/main.js"), "utf8")
   .replace(/^import .*;\r?\n/gm, "");
-vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, planSign, planLeveling, removeTemporaries };`, context);
-const { jobs, tickJobs, planSign, planLeveling, removeTemporaries } = context.api;
+vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks };`, context);
+const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks } = context.api;
+
+{
+  const result = orderStructureBlocks([
+    { x: 10, y: 4, z: 4, id: "minecraft:lantern", states: { hanging: true } },
+    { x: 10, y: 5, z: 4, id: "minecraft:spruce_trapdoor", states: { open_bit: false } },
+    { x: 10, y: 6, z: 4, id: "minecraft:oak_planks" }
+  ]);
+  assert.deepEqual(Array.from(result.blocks, (block) => block.id), [
+    "minecraft:oak_planks", "minecraft:spruce_trapdoor", "minecraft:lantern"
+  ]);
+}
 
 function makeDimension() {
   const cells = new Map(), writes = [];

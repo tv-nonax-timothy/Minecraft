@@ -24,6 +24,12 @@ assert.equal(carpenter.component_groups["nonax:celebrating"]["minecraft:movement
 assert(carpenter.events["nonax:stop_celebrating"].remove.component_groups.includes("nonax:celebrating"));
 assert.equal(carpenter.component_groups["nonax:idle"]["minecraft:mark_variant"].value, 0);
 assert.equal(carpenter.component_groups["nonax:idle"]["minecraft:movement"].value, 0.5);
+assert(carpenter.components["minecraft:follow_range"].value >= 80);
+assert.equal(carpenter.component_groups["nonax:waiting"]["minecraft:movement"].value, 0);
+assert.equal(carpenter.component_groups["nonax:waiting"]["minecraft:mark_variant"].value, 0);
+for (const event of ["nonax:start_carpenter_travel", "nonax:start_carpenter_work", "nonax:celebrate", "nonax:stop_celebrating"]) {
+  assert(carpenter.events[event].remove.component_groups.includes("nonax:waiting"));
+}
 assert.equal(marker.description.identifier, markerClient.identifier);
 assert(marker.components["minecraft:type_family"].family.includes("nonax_carpenter_destination"));
 assert.deepEqual(carpenter.component_groups["nonax:traveling"]["minecraft:behavior.follow_mob"].control_flags, ["move", "look", "jump"]);

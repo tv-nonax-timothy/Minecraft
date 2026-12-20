@@ -160,7 +160,9 @@ function orderStructureBlocks(blocks) {
   const byPosition = new Map(blocks.map((block) => [`${block.x},${block.y},${block.z}`, block]));
   const ordered = [];
   const pairedUpper = new Set();
-  blocks.sort((a, b) => Number(isDeferredDecoration(a.id)) - Number(isDeferredDecoration(b.id)) || a.y - b.y || a.x - b.x || a.z - b.z);
+  const stage = (block) => !isDeferredDecoration(block.id) ? 0
+    : isDoor(block.id) || shortId(block.id).endsWith("trapdoor") ? 1 : 2;
+  blocks.sort((a, b) => stage(a) - stage(b) || a.y - b.y || a.x - b.x || a.z - b.z);
   for (const block of blocks) {
     if (!isDoor(block.id)) {
       ordered.push(block);
@@ -425,6 +427,10 @@ function retryPendingTemporaries() {
     const remaining = [];
     for (const entry of pending) {
       try {
+        if (entry.reservation && [...jobs.values()].some((job) => job.tempReservation === entry.reservation)) {
+          remaining.push(entry);
+          continue;
+        }
         const block = world.getDimension(entry.dimension).getBlock(entry.temp.pos);
         if (!block) {
           remaining.push(entry);
@@ -452,6 +458,7 @@ function retryPendingTemporaries() {
 // 自分が置いた種類のブロックが残っている座標だけを空気に戻す
 function removeTemporaries(job, retainScaffolds = false) {
   let removed = 0, skipped = 0;
+  let deferredSaved = true;
   const deferred = [];
   for (const t of [...job.temp].reverse()) {
     if (!t.placed) continue;
@@ -485,11 +492,13 @@ function removeTemporaries(job, retainScaffolds = false) {
       savePendingTemporaries([...readPendingTemporaries(), ...deferred]);
       notify(job.player, `§e未読み込みなどで撤去できない仮設物 ${deferred.length} 個は、読み込み後に再撤去します。`);
     } catch (e) {
+      deferredSaved = false;
       console.warn(`${LOG} pending temp cleanup save error: ${e}`);
       notify(job.player, "§c仮設物の撤去予約を保存できませんでした。現場を確認してください。");
     }
   }
   console.warn(`${LOG} temp cleanup: removed=${removed} skipped=${skipped}`);
+  return deferredSaved;
 }
 
 const AIR = "minecraft:air";
@@ -669,7 +678,7 @@ function removeArchitectDestination(job) {
 function arriveArchitect(job) {
   const a = job.architect;
   removeArchitectDestination(job);
-  a.triggerEvent("nonax:stop_work");
+  a.triggerEvent("nonax:wait_at_site");
   job.anchor = { x: a.location.x, y: a.location.y, z: a.location.z };
   job.phase = "arrive";
   job.arriveTick = system.currentTick + ARRIVE_WAIT_TICKS;
@@ -1000,6 +1009,31 @@ function carpenterGroundPositions(job, count) {
   return selected;
 }
 
+function carpenterGatherPositions(job, count) {
+  const reference = job.architect.location;
+  const candidates = [];
+  const centerX = Math.floor(reference.x), centerY = Math.floor(reference.y), centerZ = Math.floor(reference.z);
+  for (let x = centerX - 6; x <= centerX + 6; x++) {
+    for (let z = centerZ - 6; z <= centerZ + 6; z++) {
+      for (let y = centerY - 2; y <= centerY + 2; y++) {
+        const target = { x: x + 0.5, y, z: z + 0.5 };
+        const distance = (target.x - reference.x) ** 2 + (target.y - reference.y) ** 2 + (target.z - reference.z) ** 2;
+        if (distance < 1 || distance > 36 || !carpenterGroundSafe(job, target)) continue;
+        candidates.push({ target, distance });
+      }
+    }
+  }
+  candidates.sort((a, b) => a.distance - b.distance);
+  const selected = [];
+  for (const candidate of candidates) {
+    if (selected.some((pos) => Math.abs(pos.x - candidate.target.x) < 1 &&
+        Math.abs(pos.z - candidate.target.z) < 1)) continue;
+    selected.push(candidate.target);
+    if (selected.length === count) return selected;
+  }
+  throw new Error("棟梁の近くに大工が集合できる安全な場所が不足しています");
+}
+
 function scaffoldTargetSafe(job, target) {
   const x = Math.floor(target.x), y = Math.floor(target.y), z = Math.floor(target.z);
   const base = job.origin.y - (job.bp.groundOffset || 0);
@@ -1048,6 +1082,7 @@ function carpenterScaffoldPositions(job) {
     });
   }
   return job.carpenters.map((_, i) => {
+    if (job.carpenterGroundOnly?.has(i)) return job.carpenterGround[i];
     const column = job.carpenterColumns[i];
     const candidate = candidates.find(({ target }) => column &&
       Math.floor(target.x) === column.x && Math.floor(target.z) === column.z);
@@ -1090,6 +1125,28 @@ function clearStaleCarpenterDestination() {
   return true;
 }
 
+function fallbackCarpenterToGround(job, index, reason) {
+  const actor = job.carpenters[index], ground = job.carpenterGround[index];
+  if (!carpenterGroundSafe(job, ground)) {
+    throw new Error(`大工の地上退避先が安全ではありません: ${actor.id}`);
+  }
+  const moves = job.carpenterMoves;
+  const moving = moves && moves.index === index && moves.started;
+  if (moving) removeCarpenterDestination(job);
+  actor.triggerEvent("nonax:wait_carpenter");
+  actor.teleport(ground, { dimension: job.dimension });
+  if (!job.carpenterGroundOnly) job.carpenterGroundOnly = new Set();
+  job.carpenterGroundOnly.add(index);
+  job.carpenterPositions[index] = undefined;
+  if (moves && index >= moves.index) moves.targets[index] = ground;
+  if (moving) {
+    moves.settleDeadline = system.currentTick + 40;
+    moves.groundConfirmTick = undefined;
+  }
+  console.warn(`${LOG} carpenter fallback to ground: id=${actor.id} reason=${reason}`);
+  notify(job.player, "§e足場を安全に使えない大工は、地上で建築を続けます。");
+}
+
 function stepCarpenterMoves(job) {
   const moves = job.carpenterMoves;
   if (moves.index >= job.carpenters.length) {
@@ -1104,6 +1161,15 @@ function stepCarpenterMoves(job) {
   }
   const actor = job.carpenters[moves.index], target = moves.targets[moves.index];
   if (!actor.isValid || actor.dimension.id !== job.dimension.id) throw new Error(`大工が読み込まれていません: ${actor.id}`);
+  const isScaffold = target.y !== job.carpenterGround[moves.index].y ||
+    target.x !== job.carpenterGround[moves.index].x || target.z !== job.carpenterGround[moves.index].z;
+  if (!(isScaffold ? scaffoldTargetSafe(job, target) : carpenterGroundSafe(job, target))) {
+    if (moves.background && isScaffold) {
+      fallbackCarpenterToGround(job, moves.index, "scaffold destination unsafe");
+      return;
+    }
+    throw new Error(`大工の移動先が安全ではありません: ${target.x},${target.y},${target.z}`);
+  }
   const previous = job.carpenterPositions[moves.index];
   if (moves.background && previous && previous.x === target.x && previous.y === target.y && previous.z === target.z &&
       actor.isOnGround && Math.floor(actor.location.x) === Math.floor(target.x) &&
@@ -1111,15 +1177,10 @@ function stepCarpenterMoves(job) {
     moves.index++;
     return;
   }
-  const isScaffold = target.y !== job.carpenterGround[moves.index].y ||
-    target.x !== job.carpenterGround[moves.index].x || target.z !== job.carpenterGround[moves.index].z;
-  if (!(isScaffold ? scaffoldTargetSafe(job, target) : carpenterGroundSafe(job, target))) {
-    throw new Error(`大工の移動先が安全ではありません: ${target.x},${target.y},${target.z}`);
-  }
   if (!moves.started) {
     if ([...jobs.values()].some((other) => other !== job && other.carpenterDestination)) return;
     if (!clearStaleCarpenterDestination()) {
-      actor.triggerEvent("nonax:start_carpenter_work");
+      actor.triggerEvent("nonax:wait_carpenter");
       actor.teleport(target, { dimension: job.dimension });
       moves.started = true;
       moves.settleDeadline = system.currentTick + 40;
@@ -1136,6 +1197,8 @@ function stepCarpenterMoves(job) {
       throw e;
     }
     moves.deadline = system.currentTick + CARPENTER_TRAVEL_TIMEOUT;
+    moves.maxDeadline = system.currentTick + 600;
+    moves.previousDistance = Math.hypot(actor.location.x - target.x, actor.location.y - target.y, actor.location.z - target.z);
     moves.started = true;
     console.warn(`${LOG} carpenter travel: id=${actor.id} target=${target.x},${target.y},${target.z}`);
   }
@@ -1146,9 +1209,19 @@ function stepCarpenterMoves(job) {
     moves.groundConfirmTick = undefined;
     if (moves.settleDeadline !== undefined) {
       if (system.currentTick < moves.settleDeadline) return;
+      if (moves.background && isScaffold) {
+        fallbackCarpenterToGround(job, moves.index, "scaffold landing unconfirmed");
+        return;
+      }
       throw new Error(`大工の着地を確認できません: ${actor.id}`);
     }
     if (system.currentTick < moves.deadline) return;
+    const remaining = Math.hypot(dx, dy, dz);
+    if (system.currentTick < moves.maxDeadline && moves.previousDistance - remaining >= 0.5) {
+      moves.previousDistance = remaining;
+      moves.deadline = Math.min(moves.maxDeadline, system.currentTick + CARPENTER_TRAVEL_TIMEOUT);
+      return;
+    }
     actor.teleport(target, { dimension: job.dimension });
     console.warn(`${LOG} carpenter travel timed out; teleported: id=${actor.id}`);
     moves.settleDeadline = system.currentTick + 40;
@@ -1160,10 +1233,12 @@ function stepCarpenterMoves(job) {
   }
   if (system.currentTick < moves.groundConfirmTick) return;
   removeCarpenterDestination(job);
-  actor.triggerEvent("nonax:start_carpenter_work");
+  actor.triggerEvent(job.phase === "build" ? "nonax:start_carpenter_work" : "nonax:wait_carpenter");
   job.carpenterPositions[moves.index] = target;
   moves.started = false;
   moves.settleDeadline = undefined;
+  moves.maxDeadline = undefined;
+  moves.previousDistance = undefined;
   moves.groundConfirmTick = undefined;
   moves.waitDeadline = undefined;
   moves.index++;
@@ -1184,7 +1259,7 @@ function initializeCarpenters(job) {
     const actor = job.carpenters[i], target = job.carpenterGround[i];
     actor.setDynamicProperty(CARPENTER_RECOVERY, JSON.stringify({ ...target, dimension: job.dimension.id }));
     workbenches.suspendCarpenter(actor.id);
-    actor.triggerEvent("nonax:start_carpenter_work");
+    actor.triggerEvent("nonax:wait_carpenter");
   }
   job.scaffoldLayer = -1;
   job.buildSpeed = 1 + (job.carpenterRank - 1) * 0.25 *
@@ -1215,7 +1290,7 @@ function finishCarpenterEvacuation(job) {
       }
       const lastRepair = job.evacuationRepairs.get(actor.id);
       if (lastRepair === undefined || system.currentTick - lastRepair >= 20) {
-        actor.triggerEvent("nonax:start_carpenter_work");
+        actor.triggerEvent("nonax:wait_carpenter");
         actor.teleport(target, { dimension: job.dimension });
         job.evacuationRepairs.set(actor.id, system.currentTick);
         console.warn(`${LOG} carpenter evacuation position restored: id=${actor.id}`);
@@ -1239,8 +1314,16 @@ function finishJob(job, ok, reason, message) {
   if (job.carpenters?.length && !job.finishing) {
     job.finishing = { ok, reason, message };
     removeCarpenterDestination(job);
+    if (ok) {
+      const positions = carpenterGatherPositions(job, job.carpenters.length);
+      for (let i = 0; i < job.carpenters.length; i++) {
+        job.carpenters[i].setDynamicProperty(CARPENTER_RECOVERY,
+          JSON.stringify({ ...positions[i], dimension: job.dimension.id }));
+      }
+      job.carpenterGround = positions;
+    }
     for (const actor of job.carpenters) {
-      if (actor.isValid) actor.triggerEvent("nonax:start_carpenter_work");
+      if (actor.isValid) actor.triggerEvent("nonax:wait_carpenter");
     }
     beginCarpenterMoves(job, job.carpenterGround, "carpenter_finish");
     return;
@@ -1249,9 +1332,17 @@ function finishJob(job, ok, reason, message) {
 }
 
 function completeJob(job, ok, reason, message, retainScaffolds = false) {
+  if (ok && job.architect?.isValid) {
+    const placed = job.temp.filter((t) => t.placed);
+    if (placed.length) {
+      job.tempReservation = `${system.currentTick.toString(36)}-${Math.random().toString(36).slice(2)}`;
+      const entries = placed.map((temp) => ({ dimension: job.dimension.id, temp, reservation: job.tempReservation }));
+      savePendingTemporaries([...readPendingTemporaries(), ...entries]);
+    }
+  }
   console.warn(`${LOG} job end: ok=${ok} placed=${job.index}/${job.queue.length}${reason ? ` reason=${reason}` : ""}`);
   removeArchitectDestination(job);
-  removeTemporaries(job, retainScaffolds);
+  if (!ok || !job.architect?.isValid) removeTemporaries(job, retainScaffolds);
   setArchitectWorking(job, false);
   if (job.architect) {
     // 取りこぼし対策として、少し後にもう一度停止を指示する
@@ -1304,6 +1395,16 @@ function releaseJob(job) {
 }
 
 function finishCelebration(job) {
+  const cleanupSaved = removeTemporaries(job);
+  if (job.tempReservation && cleanupSaved) {
+    try {
+      savePendingTemporaries(readPendingTemporaries().filter((entry) => entry.reservation !== job.tempReservation));
+      job.tempReservation = undefined;
+    } catch (e) {
+      console.warn(`${LOG} celebration cleanup reservation error: ${e}`);
+      notify(job.player, "§c仮設物の撤去予約を更新できませんでした。Content Log を確認してください。");
+    }
+  }
   const actors = [
     { actor: job.architect, event: "nonax:stop_work" },
     ...job.celebratingCarpenters.map((actor) => ({ actor, event: "nonax:stop_celebrating" }))
@@ -1371,15 +1472,19 @@ function tickJobs() {
         stepCarpenterMoves(job);
         continue;
       }
-      if (job.phase === "build" && job.carpenterMoves?.background) stepCarpenterMoves(job);
+      if ((job.phase === "build" || job.phase === "level") && job.carpenterMoves?.background) stepCarpenterMoves(job);
       if (job.carpenters?.length) {
         for (let i = 0; i < job.carpenters.length; i++) {
           const actor = job.carpenters[i], position = job.carpenterPositions[i];
           if (!actor.isValid || actor.dimension.id !== job.dimension.id) throw new Error(`大工が読み込まれていません: ${actor.id}`);
-          if (!position || job.carpenterMoves) continue;
+          if (!position || (job.carpenterMoves && i >= job.carpenterMoves.index)) continue;
           const ground = job.carpenterGround[i];
           const isGround = position.x === ground.x && position.y === ground.y && position.z === ground.z;
           if (!(isGround ? carpenterGroundSafe(job, position) : scaffoldTargetSafe(job, position))) {
+            if (!isGround && (job.phase === "build" || job.phase === "level" || job.phase === "verify")) {
+              fallbackCarpenterToGround(job, i, "scaffold work position unsafe");
+              continue;
+            }
             throw new Error(`大工の作業位置が安全ではありません: ${actor.id}`);
           }
         }
@@ -1417,6 +1522,7 @@ function tickJobs() {
           notify(job.player, `§e看板の設置位置を変更しました: ${sign.pos.x}, ${sign.pos.y}, ${sign.pos.z}`);
         }
         job.phase = "level";
+        if (job.architect) initializeCarpenters(job);
         job.nextTick = system.currentTick + PLACE_INTERVAL_TICKS;
         continue;
       }
@@ -1439,8 +1545,11 @@ function tickJobs() {
         if (result.done) {
           job.phase = "build";
           if (job.architect) {
-            initializeCarpenters(job);
+            if (!job.carpenters) initializeCarpenters(job);
             setArchitectWorking(job, true);
+            for (let i = 0; i < job.carpenters.length; i++) {
+              if (job.carpenterPositions[i]) job.carpenters[i].triggerEvent("nonax:start_carpenter_work");
+            }
           }
         }
         continue;
@@ -1453,6 +1562,8 @@ function tickJobs() {
         });
         if (missing.length) {
           const first = missing[0];
+          const actual = job.dimension.getBlock(first.pos);
+          console.warn(`${LOG} missing decoration: expected=${first.id} states=${JSON.stringify(first.states ?? {})} actual=${actual?.typeId ?? "unloaded"} pos=${first.pos.x},${first.pos.y},${first.pos.z}`);
           finishJob(job, false, `装飾品 ${missing.length} 個を維持できませんでした (${first.pos.x}, ${first.pos.y}, ${first.pos.z})`);
         } else {
           finishJob(job, true);
