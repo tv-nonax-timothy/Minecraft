@@ -190,7 +190,7 @@ resource_pack/Nonax_Architect_Pack/
 - 実験機能（Experiments）・ベータ API を一切要求しないこと。ワールドの実験トグルを OFF にして適用し、起動確認する。`-beta` 付きの Script API バージョン、プレビュー専用の `format_version`・コンポーネントは使わない。
 - アドオン独自のブロック、アイテム、エンティティ、設計図などの識別子は `nonax:` 名前空間に統一する（例: `nonax:architect`, `nonax:architect_workbench`, `nonax:blueprint_lv1`）。バニラ参照のみ `minecraft:` を使う。
 - JSON はコメントなしの厳密な JSON とする。`custom_components` など、採用するゲームバージョンで検証されていない機能や実験機能を前提にしない。
-- 各 JSON の `format_version` と使用コンポーネントは、バニラサンプル（`bedrock-samples-v1.26.60.5-full`）の同種ファイルに合わせ、実験トグルなしで読み込めることを確認してから採用する。
+- 各 JSON の `format_version` と使用コンポーネントは、バニラサンプル（`bedrock-samples-v1.26.70.3-full`）の同種ファイルに合わせ、実験トグルなしで読み込めることを確認してから採用する。
 - 棟梁エンティティは、取引コンポーネント（`minecraft:economy_trade_table` / `minecraft:trade_table` 等）と取引テーブルを、バニラサンプルの定義を基準にして構成する。ランク（Lv.1〜Lv.5）の表現は、取引テーブルの階層・条件で実現可能かを検証し、不可能な場合は Script API でのランク管理（ダイナミックプロパティ等）や、ランク別エンティティ・取引の切り替えで代替する。
 - 棟梁の外見・アニメーションは、エンティティのクライアント定義（RP）で行う。
 - 作業台を設ける場合は、通常のカスタムブロック（POI 機能なし）として定義する。必要な表示名・カテゴリ・ジオメトリ・テクスチャを設定し、サンプルと Content Log でスキーマを確認する。

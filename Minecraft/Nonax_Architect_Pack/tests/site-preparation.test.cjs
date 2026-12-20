@@ -5,24 +5,59 @@ const vm = require("node:vm");
 
 const callbacks = {};
 const signal = (name) => ({ subscribe: (callback) => { callbacks[name] = callback; } });
+const dimensions = new Map();
 const world = {
   getTimeOfDay: () => 6000,
+  getDimension: (id) => dimensions.get(id),
   beforeEvents: { playerInteractWithBlock: signal("interact"), playerBreakBlock: signal("beforeBreak"), itemUse: signal("use") },
   afterEvents: { playerBreakBlock: signal("break"), playerPlaceBlock: signal("place"), entitySpawn: signal("spawn"), entityLoad: signal("load"), entityDie: signal("die"), playerSpawn: signal("playerSpawn") }
 };
-const system = { currentTick: 10, runInterval: () => 1, clearRun() {}, runTimeout() {} };
+const system = { currentTick: 10, run: (callback) => callback(), runInterval: () => 1, clearRun() {}, runTimeout() {} };
 const context = vm.createContext({
   world, system, console: { warn() {} },
-  BlockPermutation: { resolve: (id, states) => ({ type: { id }, states }) },
-  ItemStack: class {}, createWorkbenchService: () => ({ isActive: () => true, placed() {}, capturePlacement() {} }),
+  BlockPermutation: {
+    resolve: (id, states) => ({
+      type: { id },
+      states,
+      localizationKey: `tile.${String(id).replace(/^minecraft:/, "")}.name`
+    })
+  },
+  ItemStack: class {}, createWorkbenchService: () => ({ isActive: () => true, placed() {}, capturePlacement() {}, recoverPending() {} }),
   BLUEPRINTS: {}, validateBlueprint() {}, StructureSaveMode: {},
   quarterTurnsFromFacing: () => 0, rotateBlueprint: (bp) => ({ blueprint: bp }),
   placeOriginAhead: (click) => ({ x: click.x, z: click.z })
 });
 const source = fs.readFileSync(path.join(__dirname, "../behavior_pack/Nonax_Architect_Pack/scripts/main.js"), "utf8")
   .replace(/^import .*;\r?\n/gm, "");
-vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks };`, context);
-const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks } = context.api;
+vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials };`, context);
+const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials } = context.api;
+
+{
+  assert.equal(materialName("minecraft:stone").translate, "tile.stone.name");
+  const message = materialShortageMessage([
+    ["minecraft:stone", 2],
+    ["minecraft:glass", 1]
+  ], 3, 1, 3);
+  assert.equal(message.rawtext[0].translate, "nonax.architect.materials_missing.prefix");
+  assert.equal(message.rawtext[1].translate, "tile.stone.name");
+  assert.equal(message.rawtext[2].text, "×2");
+  assert.equal(message.rawtext.at(-1).translate, "nonax.architect.materials_missing.emerald");
+  assert.deepEqual(Array.from(message.rawtext.at(-1).with), ["3", "1", "3"]);
+  assert(!message.rawtext.some((part) => part.text?.includes("×0")));
+  assert.equal(clearedDropId("minecraft:grass_block"), "minecraft:dirt");
+  assert.equal(clearedDropId("minecraft:grass_path"), "minecraft:dirt");
+  assert.equal(clearedDropId("minecraft:farmland"), "minecraft:dirt");
+  assert.equal(clearedDropId("minecraft:podzol"), "minecraft:podzol");
+  assert.equal(clearedDropId("minecraft:short_grass"), undefined);
+  assert.equal(constructionMaterialId("minecraft:jungle_door", { upper_block_bit: false }), "minecraft:jungle_door");
+  assert.equal(constructionMaterialId("minecraft:jungle_door", { upper_block_bit: true }), undefined);
+  assert.equal(consumeConstructionMaterials({
+    player: { getGameMode: () => "Creative" },
+    dimension: {},
+    queue: [],
+    index: 0
+  }, { x: 0, y: 0, z: 0 }), true);
+}
 
 {
   const result = orderStructureBlocks([
@@ -83,15 +118,24 @@ function makeDimension() {
     },
     playSound() {}, spawnParticle() {}
   };
+  dimensions.set(dimension.id, dimension);
   return dimension;
 }
 
 function makeJob(dimension) {
   const messages = [];
-  const player = { id: "player", isValid: true, sendMessage: (message) => messages.push(message) };
+  const properties = new Map();
+  const player = {
+    id: "player",
+    isValid: true,
+    sendMessage: (message) => messages.push(message),
+    getDynamicProperty: (name) => properties.get(name),
+    setDynamicProperty: (name, value) => value === undefined ? properties.delete(name) : properties.set(name, value)
+  };
   const bp = { name: "test", signName: "nonax.structure.test", size: { x: 4, y: 1, z: 2 } };
   return {
     player, dimension, bp, origin: { x: 0, y: 1, z: 0 },
+    blueprintId: "nonax:test",
     queue: [{ pos: { x: 0, y: 1, z: 0 }, id: "minecraft:stone" }],
     index: 0, nextTick: 0, temp: [], phase: "arrive", arriveTick: 0, levelIndex: 0, messages,
     facing: { x: 0, z: 1 }
@@ -217,6 +261,16 @@ function start(dimension) {
 
 {
   const dimension = makeDimension();
+  const job = makeJob(dimension);
+  dimension.getBlock({ x: 0, y: 1, z: 0 }).typeId = "minecraft:grass_block";
+  const level = planLeveling(dimension, job.bp, job.origin);
+  const grass = level.ops.find((op) =>
+    op.pos.x === 0 && op.pos.y === 1 && op.pos.z === 0 && op.recoveredId);
+  assert.equal(grass.recoveredId, "minecraft:dirt");
+}
+
+{
+  const dimension = makeDimension();
   jobs.clear();
   system.currentTick = 10;
   const job = makeJob(dimension);
@@ -308,9 +362,72 @@ function start(dimension) {
   dimension.getBlock = (pos) => pos.x === 0 && pos.y === 1 && pos.z === 0 ? undefined : getBlock(pos);
   system.currentTick = 20;
   tickJobs();
+  assert(jobs.has(job.player.id));
+  assert.equal(job.phase, "paused");
+  assert.equal(job.pausedPhase, "build");
+  assert(job.messages.includes("施主が不在になったので、建築を中断します。"));
+  assert(job.temp.filter((t) => t.placed).every((t) => !getBlock(t.pos).isAir));
+  assert(job.player.getDynamicProperty("nonax:paused_build"));
+  context.BLUEPRINTS["nonax:test"] = {
+    name: job.bp.name,
+    signName: job.bp.signName,
+    size: job.bp.size,
+    blocks: [{ x: 0, y: 0, z: 0, id: "minecraft:stone" }]
+  };
+  jobs.clear();
+  callbacks.playerSpawn({ player: job.player, initialSpawn: true });
+  const restored = jobs.get(job.player.id);
+  assert.equal(restored.phase, "paused");
+  assert.equal(restored.pausedPhase, "build");
+  assert.equal(restored.index, 0);
+  dimension.getBlock = getBlock;
+  system.currentTick = 40;
+  tickJobs();
+  assert.equal(restored.phase, "build");
+  assert(job.messages.includes("建築を再開します"));
+  assert(job.player.getDynamicProperty("nonax:paused_build"));
+  system.currentTick = 45;
+  tickJobs();
   assert(!jobs.has(job.player.id));
-  assert(job.messages.includes("§c施主が不在になったので、建築を中断します"));
-  assert(job.temp.filter((t) => t.placed).every((t) => getBlock(t.pos).isAir));
+  assert(job.messages.some((message) => message.includes("完了")));
+  assert.equal(job.player.getDynamicProperty("nonax:paused_build"), undefined);
+}
+
+{
+  const dimension = makeDimension();
+  const job = start(dimension);
+  job.queue.push({ pos: { x: 1, y: 1, z: 0 }, id: "minecraft:stone" });
+  system.currentTick = 15;
+  tickJobs();
+  system.currentTick = 20;
+  tickJobs();
+  assert.equal(job.phase, "build");
+  assert.equal(job.index, 1);
+  assert(job.player.getDynamicProperty("nonax:paused_build"));
+
+  context.BLUEPRINTS["nonax:test"] = {
+    name: job.bp.name,
+    signName: job.bp.signName,
+    size: job.bp.size,
+    blocks: [
+      { x: 0, y: 0, z: 0, id: "minecraft:stone" },
+      { x: 1, y: 0, z: 0, id: "minecraft:stone" }
+    ]
+  };
+  jobs.clear();
+  callbacks.playerSpawn({ player: job.player, initialSpawn: true });
+  const restored = jobs.get(job.player.id);
+  assert.equal(restored.phase, "paused");
+  assert.equal(restored.index, 1);
+  system.currentTick = 40;
+  tickJobs();
+  assert.equal(restored.phase, "build");
+  assert(job.messages.includes("建築を再開します"));
+  system.currentTick = 45;
+  tickJobs();
+  assert(!jobs.has(job.player.id));
+  assert.equal(job.player.getDynamicProperty("nonax:paused_build"), undefined);
+  assert.equal(dimension.getBlock({ x: 1, y: 1, z: 0 }).typeId, "minecraft:stone");
 }
 
 {

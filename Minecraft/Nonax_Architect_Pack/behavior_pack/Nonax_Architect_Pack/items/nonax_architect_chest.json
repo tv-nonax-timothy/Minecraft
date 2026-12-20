@@ -1,0 +1,19 @@
+{
+  "format_version": "1.26.30",
+  "minecraft:item": {
+    "description": {
+      "identifier": "nonax:architect_chest",
+      "menu_category": {
+        "category": "construction"
+      }
+    },
+    "components": {
+      "minecraft:display_name": {
+        "value": "item.nonax:architect_chest"
+      },
+      "minecraft:block_placer": {
+        "block": "minecraft:trapped_chest"
+      }
+    }
+  }
+}

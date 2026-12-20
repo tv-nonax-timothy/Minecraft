@@ -80,7 +80,18 @@ function actor(id, dim, rank = 1) {
 
 function makeJob(dim, workers, rank = 1, height = 6) {
   const architect = actor(`architect-${jobs.size}`, dim, rank);
-  const player = { id: `player-${jobs.size}`, isValid: true, messages: [], sendMessage(m) { this.messages.push(m); } };
+  const playerProperties = new Map();
+  const player = {
+    id: `player-${jobs.size}`,
+    isValid: true,
+    messages: [],
+    sendMessage(m) { this.messages.push(m); },
+    getDynamicProperty: (key) => playerProperties.get(key),
+    setDynamicProperty(key, value) {
+      if (value === undefined) playerProperties.delete(key);
+      else playerProperties.set(key, value);
+    }
+  };
   return {
     player, architect, dimension: dim, anchor: { ...architect.location }, phase: "build",
     origin: { x: 0, y: 1, z: 0 }, bp: { size: { x: 3, y: height, z: 3 } },
@@ -117,6 +128,31 @@ function damagedScaffoldJob(workerCount = 1) {
   jobs.set(job.player.id, job);
   initializeCarpenters(job);
   return { dim, workers, job };
+}
+
+{
+  reset();
+  const dim = dimension(), workers = [actor("chunk-a", dim), actor("chunk-b", dim)];
+  const job = makeJob(dim, workers, 3);
+  carpenters = workers;
+  job.temp = [{ id: "minecraft:scaffolding", pos: { x: -2, y: 1, z: -2 }, layer: 0 }];
+  job.queue = [{ pos: { x: 0, y: 1, z: 0 }, id: "minecraft:planks" }];
+  jobs.set(job.player.id, job);
+  initializeCarpenters(job);
+  const target = { ...job.carpenterMoves.targets[0] };
+  const getBlock = dim.getBlock.bind(dim);
+  dim.getBlock = (pos) =>
+    pos.x === Math.floor(target.x) && pos.y === target.y ? undefined : getBlock(pos);
+  tick(false);
+  assert.equal(job.phase, "paused");
+  assert(jobs.has(job.player.id));
+  assert(job.player.messages.includes("施主が不在になったので、建築を中断します。"));
+  assert(!warnings.some((warning) => warning.includes("大工の移動先が安全ではありません")));
+  dim.getBlock = getBlock;
+  system.currentTick = job.pauseRetryTick;
+  tick(false);
+  assert.equal(job.phase, "build");
+  assert(job.player.messages.includes("建築を再開します"));
 }
 
 for (const state of ["moving", "working"]) {
@@ -335,10 +371,12 @@ for (const state of ["moving", "working"]) {
   while (job.phase !== "build") tick();
   worker.isOnGround = false;
   for (let i = 0; i < 220 && jobs.has(job.player.id); i++) tick();
-  assert(!jobs.has(job.player.id));
-  assert.equal(dim.getBlock(job.temp[0].pos).typeId, "minecraft:air");
+  assert(jobs.has(job.player.id));
+  assert.equal(job.phase, "paused");
+  assert.equal(dim.getBlock(job.temp[0].pos).typeId, "minecraft:scaffolding");
   assert(worker.getDynamicProperty("nonax:carpenter_recovery"));
-  assert(job.player.messages.some((m) => m.includes("足場を撤去")));
+  assert(job.player.messages.includes("施主が不在になったので、建築を中断します。"));
+  assert(job.player.getDynamicProperty("nonax:paused_build"));
 }
 
 {
