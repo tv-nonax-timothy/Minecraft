@@ -8,6 +8,7 @@
           "animations": [ "look", "move" ],
           "transitions": [
             { "working": "query.mark_variant == 1" },
+            { "carrying": "query.mark_variant == 3" },
             { "celebrating": "query.mark_variant == 2" }
           ]
         },
@@ -15,6 +16,7 @@
           "animations": [ "look", "work" ],
           "transitions": [
             { "celebrating": "query.mark_variant == 2" },
+            { "carrying": "query.mark_variant == 3" },
             { "idle": "query.mark_variant != 1" }
           ]
         },
@@ -22,7 +24,16 @@
           "animations": [ "celebrate" ],
           "transitions": [
             { "working": "query.mark_variant == 1" },
+            { "carrying": "query.mark_variant == 3" },
             { "idle": "query.mark_variant != 2" }
+          ]
+        },
+        "carrying": {
+          "animations": [ "look", "move", "carry" ],
+          "transitions": [
+            { "working": "query.mark_variant == 1" },
+            { "celebrating": "query.mark_variant == 2" },
+            { "idle": "query.mark_variant != 3" }
           ]
         }
       }

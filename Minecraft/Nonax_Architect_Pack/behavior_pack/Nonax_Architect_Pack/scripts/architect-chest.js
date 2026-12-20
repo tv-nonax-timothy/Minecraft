@@ -133,6 +133,30 @@ export function createArchitectChestService({ world, system, ItemStack, BlockPer
     return loadedContainers(dimension).length > 0;
   }
 
+  function nearestAccessPoint(dimension, from) {
+    const data = read();
+    let best;
+    for (const pos of data.positions) {
+      if (pos.dimension !== dimension.id) continue;
+      const chest = dimension.getBlock(pos);
+      if (!chest || chest.typeId !== BLOCK) continue;
+      for (const offset of [
+        [-1, 0, 0], [1, 0, 0], [0, 0, -1], [0, 0, 1]
+      ]) {
+        const x = pos.x + offset[0], y = pos.y, z = pos.z + offset[2];
+        const floor = dimension.getBlock({ x, y: y - 1, z });
+        const feet = dimension.getBlock({ x, y, z });
+        const head = dimension.getBlock({ x, y: y + 1, z });
+        if (!floor || floor.isAir || floor.isLiquid || !feet?.isAir || !head?.isAir) continue;
+        const target = { x: x + 0.5, y, z: z + 0.5 };
+        const dx = from.x - target.x, dy = from.y - target.y, dz = from.z - target.z;
+        const distance = dx * dx + dy * dy + dz * dz;
+        if (!best || distance < best.distance) best = { target, distance, chestPos: pos };
+      }
+    }
+    return best;
+  }
+
   function planMaterials(dimension, requirements, recovered = new Map()) {
     const plan = new Map();
     const shortages = new Map();
@@ -311,6 +335,6 @@ export function createArchitectChestService({ world, system, ItemStack, BlockPer
 
   return {
     capturePlacement, placed, beforeBreak, countMaterial, planMaterials, consumeMaterials,
-    canStoreMaterials, storeMaterials, hasRegisteredChests
+    canStoreMaterials, storeMaterials, hasRegisteredChests, nearestAccessPoint
   };
 }

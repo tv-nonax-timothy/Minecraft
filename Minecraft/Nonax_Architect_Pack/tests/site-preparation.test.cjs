@@ -29,8 +29,8 @@ const context = vm.createContext({
 });
 const source = fs.readFileSync(path.join(__dirname, "../behavior_pack/Nonax_Architect_Pack/scripts/main.js"), "utf8")
   .replace(/^import .*;\r?\n/gm, "");
-vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials };`, context);
-const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials } = context.api;
+vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials, savePausedBuild };`, context);
+const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials, savePausedBuild } = context.api;
 
 {
   assert.equal(materialName("minecraft:stone").translate, "tile.stone.name");
@@ -57,6 +57,23 @@ const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructur
     queue: [],
     index: 0
   }, { x: 0, y: 0, z: 0 }), true);
+}
+
+{
+  const dimension = makeDimension();
+  const job = makeJob(dimension);
+  job.levelOps = Array.from({ length: 1000 }, (_, index) => ({
+    pos: { x: index, y: 1, z: 0 },
+    id: "minecraft:air"
+  }));
+  job.levelIndex = 500;
+  savePausedBuild(job);
+  const saved = job.player.getDynamicProperty("nonax:paused_build");
+  const record = JSON.parse(saved);
+  assert(saved.length < 32000);
+  assert.equal(record.version, 2);
+  assert.equal(record.levelOps, undefined);
+  assert.equal(record.levelIndex, 500);
 }
 
 {

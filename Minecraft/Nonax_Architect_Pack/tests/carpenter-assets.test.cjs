@@ -20,6 +20,8 @@ assert.equal(carpenter.description.identifier, client.identifier);
 assert.equal(client.geometry.default, architectClient.geometry.default);
 assert.equal(client.geometry.hammer, architectClient.geometry.hammer);
 assert.equal(carpenter.component_groups["nonax:working"]["minecraft:mark_variant"].value, 1);
+assert.equal(carpenter.component_groups["nonax:carrying_material"]["minecraft:mark_variant"].value, 3);
+assert.equal(carpenter.component_groups["nonax:carrying_material"]["minecraft:behavior.follow_mob"].filters.value, "nonax_carpenter_destination");
 assert.equal(carpenter.component_groups["nonax:celebrating"]["minecraft:movement"].value, 0);
 assert(carpenter.events["nonax:stop_celebrating"].remove.component_groups.includes("nonax:celebrating"));
 assert.equal(carpenter.component_groups["nonax:idle"]["minecraft:mark_variant"].value, 0);
@@ -62,6 +64,9 @@ for (const entity of [carpenter, architect]) {
   assert(entity.events["nonax:celebrate"].add.component_groups.includes("nonax:celebrating"));
 }
 assert(animation[client.animations.celebrate]);
+assert(animation[client.animations.carry]);
+assert(animation[architectClient.animations.carry]);
+assert(client.render_controllers.includes("controller.render.nonax_architect_carry"));
 assert.equal(client.animations.celebrate, architectClient.animations.celebrate);
 assert(controller.states.celebrating.animations.includes("celebrate"));
 assert.deepEqual(controller.states.working.transitions[0], { celebrating: "query.mark_variant == 2" });

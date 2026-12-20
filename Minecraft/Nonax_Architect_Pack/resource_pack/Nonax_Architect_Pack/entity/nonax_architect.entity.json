@@ -26,7 +26,8 @@
         "look": "animation.nonax_architect.look",
         "move": "animation.nonax_architect.move",
         "work": "animation.nonax_architect.work",
-        "celebrate": "animation.nonax_architect.celebrate"
+        "celebrate": "animation.nonax_architect.celebrate",
+        "carry": "animation.nonax_architect.carry"
       },
       "animation_controllers": [
         {

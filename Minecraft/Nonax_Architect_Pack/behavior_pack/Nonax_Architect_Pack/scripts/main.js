@@ -13,6 +13,9 @@ const CARPENTER_MARKER = "nonax:carpenter_marker";
 const PENDING_TEMP_CLEANUP = "nonax:pending_temp_cleanup";
 const PAUSED_BUILD = "nonax:paused_build";
 const PAUSE_RETRY_TICKS = 20;
+const DIALOGUE_INTERVAL_TICKS = 600;
+const MATERIAL_FETCH_INTERVAL_TICKS = 500;
+const MATERIAL_FETCH_TIMEOUT_TICKS = 300;
 const CARPENTER_TRAVEL_TIMEOUT = 60;
 const CARPENTER_LIMITS = [1, 1, 2, 3, 4];
 const FACE_OFFSETS = {
@@ -435,11 +438,11 @@ function readPausedBuild(player) {
   const raw = player.getDynamicProperty(PAUSED_BUILD);
   if (raw === undefined) return undefined;
   const record = JSON.parse(raw);
-  if (!record || record.version !== 1 || record.playerId !== player.id ||
+  if (!record || ![1, 2].includes(record.version) || record.playerId !== player.id ||
       typeof record.blueprintId !== "string" || typeof record.dimensionId !== "string" ||
       !record.origin || !record.facing || !Number.isInteger(record.index) ||
       !Number.isInteger(record.levelIndex) || !record.position ||
-      !Array.isArray(record.levelOps) || !Array.isArray(record.temp) ||
+      !Array.isArray(record.temp) ||
       !["level", "build", "verify"].includes(record.phase)) {
     throw new Error("invalid paused build");
   }
@@ -455,7 +458,7 @@ function savePausedBuild(job) {
         : job.queue?.[job.index]?.pos) ??
       job.origin;
     const record = {
-      version: 1,
+      version: 2,
       playerId: job.player.id,
       blueprintId: job.blueprintId,
       dimensionId: job.dimension.id,
@@ -464,7 +467,6 @@ function savePausedBuild(job) {
       phase: job.pausedPhase ?? job.phase,
       position,
       index: job.index,
-      levelOps: job.levelOps ?? [],
       levelIndex: job.levelIndex ?? 0,
       temp: job.temp ?? [],
       architectId: job.architect?.id,
@@ -472,11 +474,16 @@ function savePausedBuild(job) {
       carpenterGround: job.carpenterGround ?? [],
       carpenterPositions: job.carpenterPositions ?? [],
       carpenterGroundOnly: job.carpenterGroundOnly ? [...job.carpenterGroundOnly] : [],
+      carriedMaterials: job.carriedMaterials ? [...job.carriedMaterials] : [],
       carpenterRank: job.carpenterRank,
       scaffoldLayer: job.scaffoldLayer ?? -1,
       buildSpeed: job.buildSpeed
     };
-    job.player.setDynamicProperty(PAUSED_BUILD, JSON.stringify(record));
+    const serialized = JSON.stringify(record);
+    if (serialized.length > 32000) {
+      throw new Error(`paused build record too large: ${serialized.length}`);
+    }
+    job.player.setDynamicProperty(PAUSED_BUILD, serialized);
   } catch (e) {
     console.warn(`${LOG} paused build save error: ${e}`);
     notify(job.player, "§c中断状態を保存できませんでした。ワールドを閉じると建築を再開できません。");
@@ -531,6 +538,11 @@ function resumeJob(job) {
   if (!job.player?.isValid || !refreshPausedActors(job)) return false;
   const block = job.dimension.getBlock(job.pausePosition);
   if (!block) return false;
+  if (job.pausedPhase === "level" && !job.levelOps) {
+    const level = planLeveling(job.dimension, job.bp, job.origin);
+    if (level.error) return false;
+    job.levelOps = level.ops;
+  }
   if (job.pauseReason === "建築材料不足") {
     const requirements = materialRequirementsForNextStep(job);
     if (requirements && !architectChests.planMaterials(job.dimension, requirements).ok) {
@@ -597,13 +609,14 @@ function restorePausedJob(player) {
       pausedPhase: record.phase,
       pausePosition: record.position,
       facing: record.facing,
-      levelOps: record.levelOps,
+      levelOps: record.version === 1 ? record.levelOps : record.phase === "level" ? undefined : [],
       levelIndex: record.levelIndex,
       architectId: record.architectId,
       carpenterIds: record.carpenterIds ?? [],
       carpenterGround: record.carpenterGround ?? [],
       carpenterPositions: record.carpenterPositions ?? [],
       carpenterGroundOnly: new Set(record.carpenterGroundOnly ?? []),
+      carriedMaterials: new Map(record.carriedMaterials ?? []),
       carpenterRank: record.carpenterRank,
       scaffoldLayer: record.scaffoldLayer ?? -1,
       buildSpeed: record.buildSpeed
@@ -1239,11 +1252,31 @@ function consumeConstructionMaterials(job, pos) {
     pauseJob(job, pos, "建築材料更新待ち", undefined);
     return false;
   }
+
   const missing = [...plan.shortages];
   pauseJob(job, pos, "建築材料不足", materialShortageMessage(
     missing, plan.emeraldNeeded,
     plan.emeraldAvailable, plan.emeraldNeeded));
   return false;
+}
+
+function constructionDialogue(job, speaker, key) {
+  notify(job.player, { rawtext: [
+    { text: speaker === "architect" ? `<${job.architect?.nameTag || "棟梁"}> ` : "<大工> " },
+    { translate: key }
+  ] });
+}
+
+function stepConstructionDialogue(job) {
+  if (!job.dialogueNextTick || system.currentTick < job.dialogueNextTick) return;
+  const index = job.dialogueIndex ?? 0;
+  const pair = index % 3;
+  constructionDialogue(job, "architect", `nonax.architect.conversation.architect_${pair + 1}`);
+  if (job.carpenters?.length) {
+    constructionDialogue(job, "carpenter", `nonax.architect.conversation.carpenter_${pair + 1}`);
+  }
+  job.dialogueIndex = index + 1;
+  job.dialogueNextTick = system.currentTick + DIALOGUE_INTERVAL_TICKS;
 }
 
 function placeEffect(dimension, pos) {
@@ -1533,7 +1566,17 @@ function stepCarpenterMoves(job) {
         fallbackCarpenterToGround(job, moves.index, "scaffold landing unconfirmed");
         return;
       }
-      pauseJob(job, target, `大工の着地を確認できません: ${actor.id}`);
+      if (moves.background) {
+        fallbackCarpenterToGround(job, moves.index, "ground landing unconfirmed");
+      } else {
+        actor.triggerEvent("nonax:wait_carpenter");
+        actor.teleport(job.carpenterGround[moves.index], { dimension: job.dimension });
+        job.carpenterGroundOnly ??= new Set();
+        job.carpenterGroundOnly.add(moves.index);
+        job.carpenterPositions[moves.index] = undefined;
+        moves.settleDeadline = system.currentTick + 40;
+        console.warn(`${LOG} carpenter ground landing fallback: id=${actor.id}`);
+      }
       return;
     }
     if (system.currentTick < moves.deadline) return;
@@ -1565,6 +1608,99 @@ function stepCarpenterMoves(job) {
   moves.index++;
 }
 
+function removeMaterialFetchMarker(job) {
+  const marker = job.materialFetch?.marker;
+  if (marker?.isValid) marker.remove();
+  if (marker?.id === world.getDynamicProperty(CARPENTER_MARKER)) {
+    world.setDynamicProperty(CARPENTER_MARKER, undefined);
+  }
+  if (job.materialFetch) job.materialFetch.marker = undefined;
+}
+
+function setMaterialFetchTarget(job, target) {
+  const marker = job.dimension.spawnEntity("nonax:carpenter_destination", target);
+  world.setDynamicProperty(CARPENTER_MARKER, marker.id);
+  job.materialFetch.marker = marker;
+  job.materialFetch.target = target;
+  job.materialFetch.deadline = system.currentTick + MATERIAL_FETCH_TIMEOUT_TICKS;
+}
+
+function cancelMaterialFetch(job) {
+  const fetch = job.materialFetch;
+  if (!fetch) return;
+  try {
+    removeMaterialFetchMarker(job);
+    if (fetch.actor?.isValid) fetch.actor.triggerEvent("nonax:start_carpenter_work");
+  } catch (e) {
+    console.warn(`${LOG} material fetch cleanup error: ${e}`);
+  }
+  job.carriedMaterials?.clear();
+  job.materialFetch = undefined;
+  job.materialFetchNextTick = system.currentTick + MATERIAL_FETCH_INTERVAL_TICKS;
+}
+
+function beginMaterialFetch(job) {
+  if (job.materialFetch || job.carpenterMoves || job.index === 0 ||
+      system.currentTick < (job.materialFetchNextTick ?? 0) ||
+      !architectChests?.hasRegisteredChests?.(job.dimension)) return;
+  if ([...jobs.values()].some((other) => other !== job && other.materialFetch)) return;
+  if (!clearStaleCarpenterDestination()) return;
+  for (let i = 0; i < (job.carpenters?.length ?? 0); i++) {
+    const actor = job.carpenters[i];
+    if (!actor?.isValid || actor.dimension.id !== job.dimension.id) continue;
+    const ground = job.carpenterGround[i];
+    if (!ground || !carpenterGroundSafe(job, ground)) continue;
+    const dx = actor.location.x - ground.x, dz = actor.location.z - ground.z;
+    if (Math.abs(actor.location.y - ground.y) > 0.15 || dx * dx + dz * dz > 1) continue;
+    const access = architectChests?.nearestAccessPoint?.(job.dimension, actor.location);
+    if (!access) continue;
+    job.carriedMaterials ??= new Map();
+    job.materialFetch = {
+      actor, actorIndex: i, phase: "to_chest",
+      returnTarget: { ...ground }
+    };
+    setMaterialFetchTarget(job, access.target);
+    actor.triggerEvent("nonax:start_carpenter_travel");
+    constructionDialogue(job, "carpenter", "nonax.architect.conversation.fetching_materials");
+    console.warn(`${LOG} material fetch start: actor=${actor.id} target=${access.target.x},${access.target.y},${access.target.z}`);
+    return;
+  }
+}
+
+function stepMaterialFetch(job) {
+  const fetch = job.materialFetch;
+  if (!fetch) return;
+  const actor = fetch.actor;
+  if (!actor?.isValid) {
+    cancelMaterialFetch(job);
+    return;
+  }
+  const target = fetch.target;
+  const dx = actor.location.x - target.x, dy = actor.location.y - target.y, dz = actor.location.z - target.z;
+  const arrived = actor.isOnGround && dx * dx + dz * dz <= 0.36 && Math.abs(dy) <= 0.15;
+  if (!arrived && system.currentTick < fetch.deadline) return;
+  if (!arrived) actor.teleport(target, { dimension: job.dimension });
+  removeMaterialFetchMarker(job);
+  if (fetch.phase === "to_chest") {
+    const requirements = materialRequirementsForNextStep(job);
+    const [materialId] = requirements.keys();
+    job.carriedMaterials.clear();
+    if (materialId) job.carriedMaterials.set(materialId, 1);
+    fetch.phase = "returning";
+    actor.triggerEvent("nonax:carry_material");
+    constructionDialogue(job, "carpenter", "nonax.architect.conversation.carrying_materials");
+    setMaterialFetchTarget(job, fetch.returnTarget);
+    console.warn(`${LOG} material fetch returning: actor=${actor.id}`);
+    return;
+  }
+  actor.triggerEvent("nonax:start_carpenter_work");
+  job.carriedMaterials?.clear();
+  job.materialFetch = undefined;
+  job.materialFetchNextTick = system.currentTick + MATERIAL_FETCH_INTERVAL_TICKS;
+  constructionDialogue(job, "architect", "nonax.architect.conversation.materials_arrived");
+  console.warn(`${LOG} material fetch complete: actor=${actor.id}`);
+}
+
 function initializeCarpenters(job) {
   const rank = job.architect.getDynamicProperty(PROP_RANK);
   if (!Number.isInteger(rank) || rank < 1 || rank > 5) throw new Error("棟梁のランクを確認できません");
@@ -1583,6 +1719,10 @@ function initializeCarpenters(job) {
     actor.triggerEvent("nonax:wait_carpenter");
   }
   job.scaffoldLayer = -1;
+  job.carriedMaterials ??= new Map();
+  job.dialogueIndex ??= 0;
+  job.dialogueNextTick = system.currentTick + DIALOGUE_INTERVAL_TICKS;
+  job.materialFetchNextTick = system.currentTick + MATERIAL_FETCH_INTERVAL_TICKS;
   job.buildSpeed = 1 + (job.carpenterRank - 1) * 0.25 *
     job.carpenters.length / CARPENTER_LIMITS[job.carpenterRank - 1];
   console.warn(`${LOG} carpenters participating: count=${job.carpenters.length} rank=${job.carpenterRank} speed=${job.buildSpeed}`);
@@ -1632,6 +1772,7 @@ function finishCarpenterEvacuation(job) {
 }
 
 function finishJob(job, ok, reason, message) {
+  if (job.materialFetch) cancelMaterialFetch(job);
   if (job.carpenters?.length && !job.finishing) {
     job.finishing = { ok, reason, message };
     removeCarpenterDestination(job);
@@ -1797,6 +1938,7 @@ function tickJobs() {
         finishJob(job, false, "プレイヤーが退出しました");
         continue;
       }
+      if (job.materialFetch) stepMaterialFetch(job);
       if (job.phase === "carpenter_moves") {
         stepCarpenterMoves(job);
         continue;
@@ -1804,6 +1946,10 @@ function tickJobs() {
       if ((job.phase === "build" || job.phase === "level") && job.carpenterMoves?.background) {
         stepCarpenterMoves(job);
         if (job.phase === "paused") continue;
+      }
+      if (job.phase === "build") {
+        stepConstructionDialogue(job);
+        if (!job.materialFetch) beginMaterialFetch(job);
       }
       if (job.carpenters?.length) {
         for (let i = 0; i < job.carpenters.length; i++) {
@@ -1925,7 +2071,7 @@ function tickJobs() {
         const layer = (upper?.pos.y ?? step.pos.y) - job.origin.y + (job.bp.groundOffset || 0);
         job.scaffoldLayer = Math.max(job.scaffoldLayer, layer);
         placeScaffolding(job, job.scaffoldLayer);
-        if (!job.carpenterMoves) {
+        if (!job.carpenterMoves && !job.materialFetch) {
           const targets = carpenterScaffoldPositions(job);
           if (targets.some((target, i) => {
             const previous = job.carpenterPositions[i];

@@ -24,6 +24,14 @@
       ],
       "materials": [ { "*": "Material.hammer" } ],
       "textures": [ "Texture.hammer" ]
+    },
+    "controller.render.nonax_architect_carry": {
+      "geometry": "Geometry.carry",
+      "part_visibility": [
+        { "nonax_carried_block": "query.mark_variant == 3" }
+      ],
+      "materials": [ { "*": "Material.carry" } ],
+      "textures": [ "Texture.carry" ]
     }
   }
 }

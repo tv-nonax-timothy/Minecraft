@@ -46,6 +46,13 @@
           ]
         }
       }
+    },
+    "animation.nonax_architect.carry": {
+      "loop": true,
+      "bones": {
+        "leftArm": { "rotation": [-55.0, 0.0, 18.0] },
+        "rightArm": { "rotation": [-15.0, 0.0, -5.0] }
+      }
     }
   }
 }

@@ -14,6 +14,9 @@ const world = {
   afterEvents: { playerBreakBlock: signal, playerPlaceBlock: signal, entitySpawn: signal, entityLoad: signal, entityDie: signal, playerSpawn: signal }
 };
 let carpenters = [];
+let registeredChests = false;
+let chestConsumptionCalls = 0;
+let chestAccess = { target: { x: 12.5, y: 1, z: 0.5 }, distance: 1 };
 const service = {
   loadedCarpenters: () => carpenters,
   isSafeCarpenterFloor: (id) => id === "minecraft:stone",
@@ -21,17 +24,27 @@ const service = {
   reconcileFollow: () => events.push("reconcile"),
   credit: () => { events.push("credit"); return 1; }
 };
+const chestService = {
+  hasRegisteredChests: () => registeredChests,
+  nearestAccessPoint: () => chestAccess,
+  planMaterials: (dimension, requirements) => ({
+    ok: true, shortages: new Map(), emeraldAvailable: 0, emeraldNeeded: 0,
+    plan: new Map(requirements)
+  }),
+  consumeMaterials: () => { chestConsumptionCalls++; return true; }
+};
 const warnings = [];
 const context = vm.createContext({
   world, system, console: { warn: (s) => warnings.push(s) },
   BlockPermutation: { resolve: (id) => ({ id }) }, ItemStack: class {},
-  createWorkbenchService: () => service, BLUEPRINTS: {}, validateBlueprint() {}, StructureSaveMode: {},
+  createWorkbenchService: () => service, createArchitectChestService: () => chestService,
+  BLUEPRINTS: {}, validateBlueprint() {}, StructureSaveMode: {},
   quarterTurnsFromFacing() {}, rotateBlueprint() {}, placeOriginAhead() {}
 });
 const source = fs.readFileSync(path.join(__dirname, "../behavior_pack/Nonax_Architect_Pack/scripts/main.js"), "utf8")
   .replace(/^import .*;\r?\n/gm, "");
-vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, initializeCarpenters, stepCarpenterMoves, finishJob, carpenterGroundSafe, scaffoldTargetSafe, removeTemporaries, retryPendingTemporaries, forgetChangedTemporary };`, context);
-const { jobs, tickJobs, initializeCarpenters, stepCarpenterMoves, finishJob, carpenterGroundSafe, scaffoldTargetSafe, removeTemporaries, retryPendingTemporaries, forgetChangedTemporary } = context.api;
+vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, initializeCarpenters, stepCarpenterMoves, finishJob, carpenterGroundSafe, scaffoldTargetSafe, removeTemporaries, retryPendingTemporaries, forgetChangedTemporary, beginMaterialFetch, stepMaterialFetch };`, context);
+const { jobs, tickJobs, initializeCarpenters, stepCarpenterMoves, finishJob, carpenterGroundSafe, scaffoldTargetSafe, removeTemporaries, retryPendingTemporaries, forgetChangedTemporary, beginMaterialFetch, stepMaterialFetch } = context.api;
 
 let markerId = 0;
 function dimension(surface = 0) {
@@ -84,8 +97,10 @@ function makeJob(dim, workers, rank = 1, height = 6) {
   const player = {
     id: `player-${jobs.size}`,
     isValid: true,
+    mode: "Survival",
     messages: [],
     sendMessage(m) { this.messages.push(m); },
+    getGameMode() { return this.mode; },
     getDynamicProperty: (key) => playerProperties.get(key),
     setDynamicProperty(key, value) {
       if (value === undefined) playerProperties.delete(key);
@@ -113,7 +128,7 @@ function tick(autoMove = true) {
   }
 }
 
-function reset() { jobs.clear(); properties.clear(); entities.clear(); events.length = 0; warnings.length = 0; system.currentTick = 0; }
+function reset() { jobs.clear(); properties.clear(); entities.clear(); events.length = 0; warnings.length = 0; system.currentTick = 0; registeredChests = false; chestConsumptionCalls = 0; }
 
 function damagedScaffoldJob(workerCount = 1) {
   const dim = dimension(), workers = Array.from({ length: workerCount }, (_, i) => actor(`damaged-${i}`, dim));
@@ -128,6 +143,42 @@ function damagedScaffoldJob(workerCount = 1) {
   jobs.set(job.player.id, job);
   initializeCarpenters(job);
   return { dim, workers, job };
+}
+
+{
+  reset();
+  const dim = dimension(), worker = actor("fetcher", dim), job = makeJob(dim, [worker], 2);
+  carpenters = [worker];
+  job.queue = [
+    { pos: { x: 0, y: 1, z: 0 }, id: "minecraft:planks" },
+    { pos: { x: 1, y: 1, z: 0 }, id: "minecraft:planks" }
+  ];
+  jobs.set(job.player.id, job);
+  initializeCarpenters(job);
+  while (job.phase !== "build") tick();
+  job.player.mode = "Creative";
+  registeredChests = true;
+  job.carpenterMoves = undefined;
+  worker.location = { ...job.carpenterGround[0] };
+  worker.isOnGround = true;
+  job.index = 1;
+  system.currentTick = job.materialFetchNextTick;
+  beginMaterialFetch(job);
+  assert(job.materialFetch);
+  assert(events.some((entry) => entry.includes("fetcher:nonax:start_carpenter_travel")));
+  worker.location = { ...job.materialFetch.target };
+  worker.isOnGround = true;
+  stepMaterialFetch(job);
+  assert.equal(job.materialFetch.phase, "returning");
+  assert(events.some((entry) => entry.includes("fetcher:nonax:carry_material")));
+  assert(job.player.messages.some((message) => message.rawtext?.some((part) =>
+    part.translate === "nonax.architect.conversation.fetching_materials")));
+  assert.equal(job.carriedMaterials.get("minecraft:planks"), 1);
+  assert.equal(chestConsumptionCalls, 0);
+  worker.location = { ...job.materialFetch.returnTarget };
+  stepMaterialFetch(job);
+  assert.equal(job.materialFetch, undefined);
+  assert(events.some((entry) => entry.includes("fetcher:nonax:start_carpenter_work")));
 }
 
 {
@@ -370,13 +421,13 @@ for (const state of ["moving", "working"]) {
   initializeCarpenters(job);
   while (job.phase !== "build") tick();
   worker.isOnGround = false;
-  for (let i = 0; i < 220 && jobs.has(job.player.id); i++) tick();
-  assert(jobs.has(job.player.id));
-  assert.equal(job.phase, "paused");
-  assert.equal(dim.getBlock(job.temp[0].pos).typeId, "minecraft:scaffolding");
-  assert(worker.getDynamicProperty("nonax:carpenter_recovery"));
-  assert(job.player.messages.includes("施主が不在になったので、建築を中断します。"));
-  assert(job.player.getDynamicProperty("nonax:paused_build"));
+  for (let i = 0; i < 80; i++) tick();
+  assert.equal(job.phase === "paused", false);
+  worker.isOnGround = true;
+  for (let i = 0; i < 300 && job.phase !== "celebrating"; i++) tick();
+  assert.equal(job.phase, "celebrating");
+  assert.equal(job.index, 1);
+  assert(!job.player.messages.includes("施主が不在になったので、建築を中断します。"));
 }
 
 {

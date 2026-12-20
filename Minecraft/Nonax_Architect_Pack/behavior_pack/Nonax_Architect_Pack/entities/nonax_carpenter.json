@@ -37,6 +37,22 @@
         "minecraft:movement": { "value": 0 },
         "minecraft:mark_variant": { "value": 1 }
       },
+      "nonax:carrying_material": {
+        "minecraft:movement": { "value": 0.5 },
+        "minecraft:mark_variant": { "value": 3 },
+        "minecraft:behavior.follow_mob": {
+          "priority": 2,
+          "search_range": 80,
+          "speed_multiplier": 1.0,
+          "stop_distance": 0.5,
+          "control_flags": ["move", "look", "jump"],
+          "filters": {
+            "test": "is_family",
+            "subject": "other",
+            "value": "nonax_carpenter_destination"
+          }
+        }
+      },
       "nonax:waiting": {
         "minecraft:movement": { "value": 0 },
         "minecraft:mark_variant": { "value": 0 }
@@ -135,20 +151,24 @@
         "add": { "component_groups": ["nonax:celebrating"] }
       },
       "nonax:stop_celebrating": {
-        "remove": { "component_groups": ["nonax:celebrating", "nonax:working", "nonax:traveling", "nonax:fall_protection", "nonax:waiting"] },
+        "remove": { "component_groups": ["nonax:celebrating", "nonax:working", "nonax:traveling", "nonax:carrying_material", "nonax:fall_protection", "nonax:waiting"] },
         "add": { "component_groups": ["nonax:idle"] }
       },
       "nonax:wait_carpenter": {
-        "remove": { "component_groups": ["nonax:idle", "nonax:working", "nonax:traveling", "nonax:celebrating", "nonax:follow_1", "nonax:follow_2", "nonax:follow_3", "nonax:follow_4", "nonax:follow_5", "nonax:follow_6", "nonax:follow_7", "nonax:follow_8", "nonax:follow_9", "nonax:follow_10", "nonax:follow_11", "nonax:follow_12", "nonax:follow_13", "nonax:follow_14", "nonax:follow_15", "nonax:follow_16", "nonax:follow_17", "nonax:follow_18", "nonax:follow_19", "nonax:follow_20"] },
+        "remove": { "component_groups": ["nonax:idle", "nonax:working", "nonax:traveling", "nonax:carrying_material", "nonax:celebrating", "nonax:follow_1", "nonax:follow_2", "nonax:follow_3", "nonax:follow_4", "nonax:follow_5", "nonax:follow_6", "nonax:follow_7", "nonax:follow_8", "nonax:follow_9", "nonax:follow_10", "nonax:follow_11", "nonax:follow_12", "nonax:follow_13", "nonax:follow_14", "nonax:follow_15", "nonax:follow_16", "nonax:follow_17", "nonax:follow_18", "nonax:follow_19", "nonax:follow_20"] },
         "add": { "component_groups": ["nonax:waiting", "nonax:fall_protection"] }
       },
       "nonax:start_carpenter_travel": {
-        "remove": { "component_groups": ["nonax:idle", "nonax:working", "nonax:celebrating", "nonax:waiting", "nonax:follow_1", "nonax:follow_2", "nonax:follow_3", "nonax:follow_4", "nonax:follow_5", "nonax:follow_6", "nonax:follow_7", "nonax:follow_8", "nonax:follow_9", "nonax:follow_10", "nonax:follow_11", "nonax:follow_12", "nonax:follow_13", "nonax:follow_14", "nonax:follow_15", "nonax:follow_16", "nonax:follow_17", "nonax:follow_18", "nonax:follow_19", "nonax:follow_20"] },
+        "remove": { "component_groups": ["nonax:idle", "nonax:working", "nonax:carrying_material", "nonax:celebrating", "nonax:waiting", "nonax:follow_1", "nonax:follow_2", "nonax:follow_3", "nonax:follow_4", "nonax:follow_5", "nonax:follow_6", "nonax:follow_7", "nonax:follow_8", "nonax:follow_9", "nonax:follow_10", "nonax:follow_11", "nonax:follow_12", "nonax:follow_13", "nonax:follow_14", "nonax:follow_15", "nonax:follow_16", "nonax:follow_17", "nonax:follow_18", "nonax:follow_19", "nonax:follow_20"] },
         "add": { "component_groups": ["nonax:traveling", "nonax:fall_protection"] }
       },
       "nonax:start_carpenter_work": {
-        "remove": { "component_groups": ["nonax:idle", "nonax:traveling", "nonax:celebrating", "nonax:waiting", "nonax:follow_1", "nonax:follow_2", "nonax:follow_3", "nonax:follow_4", "nonax:follow_5", "nonax:follow_6", "nonax:follow_7", "nonax:follow_8", "nonax:follow_9", "nonax:follow_10", "nonax:follow_11", "nonax:follow_12", "nonax:follow_13", "nonax:follow_14", "nonax:follow_15", "nonax:follow_16", "nonax:follow_17", "nonax:follow_18", "nonax:follow_19", "nonax:follow_20"] },
+        "remove": { "component_groups": ["nonax:idle", "nonax:traveling", "nonax:carrying_material", "nonax:celebrating", "nonax:waiting", "nonax:follow_1", "nonax:follow_2", "nonax:follow_3", "nonax:follow_4", "nonax:follow_5", "nonax:follow_6", "nonax:follow_7", "nonax:follow_8", "nonax:follow_9", "nonax:follow_10", "nonax:follow_11", "nonax:follow_12", "nonax:follow_13", "nonax:follow_14", "nonax:follow_15", "nonax:follow_16", "nonax:follow_17", "nonax:follow_18", "nonax:follow_19", "nonax:follow_20"] },
         "add": { "component_groups": ["nonax:working", "nonax:fall_protection"] }
+      },
+      "nonax:carry_material": {
+        "remove": { "component_groups": ["nonax:idle", "nonax:traveling", "nonax:working", "nonax:celebrating", "nonax:waiting"] },
+        "add": { "component_groups": ["nonax:carrying_material", "nonax:fall_protection"] }
       },
       "nonax:remove": {
         "add": { "component_groups": ["nonax:despawn"] }

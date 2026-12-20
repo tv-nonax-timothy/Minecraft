@@ -1,0 +1,33 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.nonax_architect_player_carry",
+        "texture_width": 16,
+        "texture_height": 16,
+        "visible_bounds_width": 2,
+        "visible_bounds_height": 3,
+        "visible_bounds_offset": [0, 1.25, 0]
+      },
+      "bones": [
+        {
+          "name": "leftArm",
+          "pivot": [5, 22, 0]
+        },
+        {
+          "name": "nonax_carried_block",
+          "parent": "leftArm",
+          "pivot": [6, 12, -4],
+          "cubes": [
+            {
+              "origin": [3.5, 8.5, -6.5],
+              "size": [5, 5, 5],
+              "uv": [0, 0]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
