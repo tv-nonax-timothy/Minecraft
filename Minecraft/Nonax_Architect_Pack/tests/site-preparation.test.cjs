@@ -13,6 +13,27 @@ const world = {
   afterEvents: { playerBreakBlock: signal("break"), playerPlaceBlock: signal("place"), entitySpawn: signal("spawn"), entityLoad: signal("load"), entityDie: signal("die"), playerSpawn: signal("playerSpawn") }
 };
 const system = { currentTick: 10, run: (callback) => callback(), runInterval: () => 1, clearRun() {}, runTimeout() {} };
+let materialsAvailable = true;
+let missingAmount = 1;
+let canStoreReturned = true;
+let storeReturned = true;
+const returnedMaterials = [];
+const chestService = {
+  planMaterials: () => ({
+    ok: materialsAvailable,
+    shortages: new Map(materialsAvailable ? [] : [["minecraft:stone", missingAmount]]),
+    totalMissing: materialsAvailable ? 0 : missingAmount,
+    emeraldAvailable: 0,
+    emeraldNeeded: materialsAvailable ? 0 : 1
+  }),
+  prepareMaterials: () => materialsAvailable,
+  countMaterial: () => 0,
+  canStoreMaterials: () => canStoreReturned,
+  storeMaterials: (dimension, materials) => {
+    if (storeReturned) returnedMaterials.push(new Map(materials));
+    return storeReturned;
+  }
+};
 const context = vm.createContext({
   world, system, console: { warn() {} },
   BlockPermutation: {
@@ -22,15 +43,21 @@ const context = vm.createContext({
       localizationKey: `tile.${String(id).replace(/^minecraft:/, "")}.name`
     })
   },
-  ItemStack: class {}, createWorkbenchService: () => ({ isActive: () => true, placed() {}, capturePlacement() {}, recoverPending() {} }),
+  ItemStack: class {
+    constructor(typeId, amount = 1) {
+      this.typeId = typeId;
+      this.amount = amount;
+    }
+  }, createWorkbenchService: () => ({ isActive: () => true, placed() {}, capturePlacement() {}, recoverPending() {} }),
+  createArchitectChestService: () => chestService,
   BLUEPRINTS: {}, validateBlueprint() {}, StructureSaveMode: {},
   quarterTurnsFromFacing: () => 0, rotateBlueprint: (bp) => ({ blueprint: bp }),
   placeOriginAhead: (click) => ({ x: click.x, z: click.z })
 });
 const source = fs.readFileSync(path.join(__dirname, "../behavior_pack/Nonax_Architect_Pack/scripts/main.js"), "utf8")
   .replace(/^import .*;\r?\n/gm, "");
-vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials, savePausedBuild };`, context);
-const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials, savePausedBuild } = context.api;
+vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials, savePausedBuild, resumeJob, materialRequirementsForRemaining, completeJob };`, context);
+const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructureBlocks, materialName, materialShortageMessage, clearedDropId, constructionMaterialId, consumeConstructionMaterials, savePausedBuild, resumeJob, materialRequirementsForRemaining, completeJob } = context.api;
 
 {
   assert.equal(materialName("minecraft:stone").translate, "tile.stone.name");
@@ -66,6 +93,12 @@ const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructur
     pos: { x: index, y: 1, z: 0 },
     id: "minecraft:air"
   }));
+  job.levelUndo = Array.from({ length: 800 }, (_, index) => ({
+    pos: { x: index % 40, y: -60 + Math.floor(index / 40), z: 25 },
+    id: index % 2 ? "minecraft:stone" : "minecraft:grass_block",
+    states: {},
+    recoveredId: index % 2 ? "minecraft:stone" : "minecraft:dirt"
+  }));
   job.levelIndex = 500;
   savePausedBuild(job);
   const saved = job.player.getDynamicProperty("nonax:paused_build");
@@ -74,6 +107,152 @@ const { jobs, tickJobs, planSign, planLeveling, removeTemporaries, orderStructur
   assert.equal(record.version, 2);
   assert.equal(record.levelOps, undefined);
   assert.equal(record.levelIndex, 500);
+  assert.equal(record.levelUndo.ops.length, 800);
+  assert.equal(record.levelUndo.ids.length, 2);
+  assert.equal(record.levelUndo.version, 3);
+  assert.deepEqual(record.levelUndo.ops[1].slice(0, 4), [1, 0, 0, 1]);
+}
+
+{
+  const dimension = makeDimension();
+  const job = makeJob(dimension);
+  job.phase = "paused";
+  job.pausedPhase = "build";
+  job.pauseReason = "建築材料更新待ち";
+  job.pausePosition = { ...job.queue[0].pos };
+  job.materialBudget = new Map([["minecraft:stone", 1]]);
+  materialsAvailable = false;
+  assert.equal(resumeJob(job), false);
+  assert.equal(job.messages.length, 1);
+  assert.equal(job.messages[0].rawtext[1].translate, "nonax.architect.materials_missing.paused");
+  assert.equal(resumeJob(job), false);
+  assert.equal(job.messages.length, 1);
+  missingAmount = 2;
+  assert.equal(resumeJob(job), false);
+  assert.equal(job.messages.length, 2);
+  materialsAvailable = true;
+  assert.equal(resumeJob(job), true);
+  assert.equal(job.phase, "build");
+  assert.equal(job.pauseReason, undefined);
+}
+
+{
+  const requirements = materialRequirementsForRemaining({
+    index: 1,
+    queue: [
+      { id: "minecraft:stone" },
+      { id: "minecraft:oak_planks" },
+      { id: "minecraft:oak_planks" },
+      { id: "minecraft:glass" }
+    ]
+  });
+  assert.deepEqual(Array.from(requirements, ([id, amount]) => [id, amount]), [
+    ["minecraft:oak_planks", 2],
+    ["minecraft:glass", 1]
+  ]);
+}
+
+{
+  const dimension = makeDimension();
+  const job = makeJob(dimension);
+  job.player.getGameMode = () => "Survival";
+  job.player.location = { x: 0, y: 0, z: 0 };
+  job.blueprintId = "nonax:blueprint_lv1";
+  job.blueprintConsumed = true;
+  const returnedBlueprints = [];
+  job.player.getComponent = () => ({
+    container: { addItem: (item) => { returnedBlueprints.push(item); } }
+  });
+  job.phase = "build";
+  job.queue = [
+    { pos: { x: 0, y: 1, z: 0 }, id: "minecraft:oak_planks" },
+    { pos: { x: 1, y: 1, z: 0 }, id: "minecraft:glass" }
+  ];
+  job.index = 2;
+  job.levelUndo = [{
+    pos: { x: 3, y: 1, z: 0 },
+    id: "minecraft:grass_block",
+    states: {},
+    recoveredId: "minecraft:dirt"
+  }];
+  dimension.getBlock(job.levelUndo[0].pos).setPermutation({ type: { id: "minecraft:air" } });
+  job.temp = [{
+    id: "minecraft:standing_sign",
+    pos: { x: 0, y: 0, z: 1 },
+    placed: true
+  }];
+  dimension.getBlock(job.queue[0].pos).setPermutation({ type: { id: "minecraft:oak_planks" } });
+  dimension.getBlock(job.queue[1].pos).setPermutation({ type: { id: "minecraft:glass" } });
+  jobs.set(job.player.id, job);
+  const beforeReturns = returnedMaterials.length;
+  callbacks.break({
+    player: job.player,
+    dimension,
+    block: { location: { ...job.temp[0].pos } }
+  });
+  assert.equal(jobs.has(job.player.id), false);
+  assert.equal(dimension.getBlock(job.queue[0].pos).typeId, "minecraft:air");
+  assert.equal(dimension.getBlock(job.queue[1].pos).typeId, "minecraft:air");
+  assert.equal(dimension.getBlock({ x: 3, y: 1, z: 0 }).typeId, "minecraft:grass_block");
+  assert.equal(returnedMaterials.length, beforeReturns + 1);
+  assert.deepEqual(Array.from(returnedMaterials.at(-1), ([id, amount]) => [id, amount]), [
+    ["minecraft:oak_planks", 1],
+    ["minecraft:glass", 1]
+  ]);
+  assert.deepEqual(returnedBlueprints.map((item) => [item.typeId, item.amount]), [
+    ["nonax:blueprint_lv1", 1]
+  ]);
+  const cancellation = job.messages.at(-1);
+  assert.equal(cancellation.rawtext[1].translate,
+    "nonax.architect.conversation.cancelled_sign");
+  assert(!JSON.stringify(cancellation).includes("§c"));
+}
+
+{
+  const dimension = makeDimension();
+  const job = makeJob(dimension);
+  job.player.getGameMode = () => "Creative";
+  job.phase = "build";
+  job.queue = [
+    { pos: { x: 0, y: 1, z: 0 }, id: "minecraft:oak_planks" },
+    { pos: { x: 1, y: 1, z: 0 }, id: "minecraft:glass" }
+  ];
+  job.index = 2;
+  job.temp = [];
+  job.levelUndo = [{
+    pos: { x: 2, y: 1, z: 0 },
+    id: "minecraft:coarse_dirt",
+    states: {}
+  }];
+  dimension.getBlock(job.levelUndo[0].pos).setPermutation({ type: { id: "minecraft:air" } });
+  dimension.getBlock(job.queue[0].pos).setPermutation({ type: { id: "minecraft:oak_planks" } });
+  dimension.getBlock(job.queue[1].pos).setPermutation({ type: { id: "minecraft:stone" } });
+  jobs.set(job.player.id, job);
+  canStoreReturned = false;
+  const beforeReturns = returnedMaterials.length;
+  job.cancelledBySiteSign = true;
+  completeJob(job, false, "建築看板が破壊されました");
+  assert.equal(dimension.getBlock(job.queue[0].pos).typeId, "minecraft:air");
+  assert.equal(dimension.getBlock(job.queue[1].pos).typeId, "minecraft:stone");
+  assert.equal(dimension.getBlock({ x: 2, y: 1, z: 0 }).typeId, "minecraft:coarse_dirt");
+  assert.equal(returnedMaterials.length, beforeReturns);
+  canStoreReturned = true;
+}
+
+{
+  const dimension = makeDimension();
+  const job = makeJob(dimension);
+  job.player.getGameMode = () => "Survival";
+  job.queue = [{ pos: { x: 0, y: 1, z: 0 }, id: "minecraft:oak_planks" }];
+  job.index = 1;
+  job.temp = [];
+  job.cancelledBySiteSign = true;
+  dimension.getBlock(job.queue[0].pos).setPermutation({ type: { id: "minecraft:oak_planks" } });
+  jobs.set(job.player.id, job);
+  storeReturned = false;
+  completeJob(job, false, "建築看板が破壊されました");
+  assert.equal(dimension.getBlock(job.queue[0].pos).typeId, "minecraft:oak_planks");
+  storeReturned = true;
 }
 
 {
@@ -311,7 +490,8 @@ function start(dimension) {
   dimension.failSign = true;
   const job = start(dimension);
   assert(!jobs.has(job.player.id));
-  assert(job.messages.some((m) => m.includes("sign placement failed")));
+  assert(job.messages.some((m) =>
+    m?.rawtext?.[1]?.translate === "nonax.architect.conversation.cancelled_detail"));
   assert(job.temp.filter((t) => t.id === "minecraft:oak_fence").every((t) => dimension.getBlock(t.pos).isAir));
 }
 
@@ -320,7 +500,8 @@ function start(dimension) {
   dimension.failSignText = true;
   const job = start(dimension);
   assert(!jobs.has(job.player.id));
-  assert(job.messages.some((m) => m.includes("sign text failed")));
+  assert(job.messages.some((m) =>
+    m?.rawtext?.[1]?.translate === "nonax.architect.conversation.cancelled_detail"));
   assert(job.temp.filter((t) => t.placed).every((t) => dimension.getBlock(t.pos).isAir));
 }
 
@@ -329,7 +510,8 @@ function start(dimension) {
   dimension.failFenceAt = "-1,1,1";
   const job = start(dimension);
   assert(!jobs.has(job.player.id));
-  assert(job.messages.some((m) => m.includes("fence placement failed")));
+  assert(job.messages.some((m) =>
+    m?.rawtext?.[1]?.translate === "nonax.architect.conversation.cancelled_detail"));
   assert(job.temp.filter((t) => t.placed).every((t) => dimension.getBlock(t.pos).isAir));
 }
 
@@ -339,7 +521,8 @@ function start(dimension) {
   for (const x of [-2, 5]) for (const z of [0, 1]) dimension.getBlock({ x, y: 1, z }).typeId = "minecraft:stone";
   const job = start(dimension);
   assert(!jobs.has(job.player.id));
-  assert(job.messages.some((m) => m.includes("看板")));
+  assert(job.messages.some((m) =>
+    m?.rawtext?.[1]?.translate === "nonax.architect.conversation.cancelled_detail"));
   assert.equal(dimension.writes.length, 0);
 }
 
@@ -352,7 +535,8 @@ function start(dimension) {
   system.currentTick = 15;
   tickJobs();
   assert(!jobs.has(job.player.id));
-  assert(job.messages.some((m) => m.includes("整地先")));
+  assert(job.messages.some((m) =>
+    m?.rawtext?.[1]?.with?.[0]?.includes("整地先")));
   assert(dimension.getBlock(sign.pos).isAir);
   assert.equal(dimension.getBlock({ x: 0, y: 1, z: 0 }).typeId, "minecraft:chest");
 }
@@ -365,7 +549,8 @@ function start(dimension) {
   system.currentTick = 15;
   tickJobs();
   assert(!jobs.has(job.player.id));
-  assert(job.messages.some((m) => m.includes("看板")));
+  assert(job.messages.some((m) =>
+    m?.rawtext?.[1]?.with?.[0]?.includes("看板")));
   assert(job.temp.filter((t) => t.id === "minecraft:oak_fence").every((t) => dimension.getBlock(t.pos).isAir));
 }
 
@@ -456,7 +641,9 @@ function start(dimension) {
   system.currentTick = 20;
   tickJobs();
   assert(!jobs.has(job.player.id));
-  assert(job.messages.includes("§c建築を中断しました: 設置先に別のブロックが置かれました"));
+  assert(job.messages.some((message) =>
+    message?.rawtext?.[1]?.translate === "nonax.architect.conversation.cancelled_detail" &&
+    message.rawtext[1].with?.[0] === "設置先に別のブロックが置かれました"));
 }
 
 {

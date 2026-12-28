@@ -7,7 +7,7 @@ const OFFSETS = {
 };
 const LOG = "[nonax:chest]";
 
-export function createArchitectChestService({ world, system, ItemStack, BlockPermutation, notify }) {
+export function createArchitectChestService({ world, system, ItemStack, BlockPermutation, notify, jobs }) {
   const pending = new Map();
   const key = (pos) => `${pos.dimension}:${pos.x},${pos.y},${pos.z}`;
   const positionOf = (block) => ({ dimension: block.dimension.id, ...block.location });
@@ -157,33 +157,133 @@ export function createArchitectChestService({ world, system, ItemStack, BlockPer
     return best;
   }
 
+  function materialAlternatives(typeId) {
+    const name = typeId.startsWith("minecraft:")
+      ? typeId.slice(10) : typeId;
+    const woodTypes = new Set([
+      "acacia", "bamboo", "birch", "cherry", "crimson", "dark_oak",
+      "jungle", "mangrove", "oak", "pale_oak", "spruce", "warped"
+    ]);
+    const processedBlockSources = new Map([
+      ["brick", "brick_block"],
+      ["deepslate_brick", "deepslate_bricks"],
+      ["end_stone_brick", "end_stone_bricks"],
+      ["mud_brick", "mud_bricks"],
+      ["normal_stone", "stone"],
+      ["prismarine_brick", "prismarine_bricks"],
+      ["polished_blackstone_brick", "polished_blackstone_bricks"],
+      ["quartz", "quartz_block"],
+      ["resin_brick", "resin_bricks"],
+      ["stone_brick", "stone_bricks"],
+      ["tuff_brick", "tuff_bricks"]
+    ]);
+    const processedBlockSource = (base) =>
+      processedBlockSources.get(base) ?? base;
+    if (name === "glass_pane") {
+      return [{ id: "minecraft:glass", input: 6, yield: 16 }];
+    }
+    const stainedGlassPane = /^(.+)_stained_glass_pane$/.exec(name);
+    if (stainedGlassPane) {
+      return [{
+        id: `minecraft:${stainedGlassPane[1]}_stained_glass`,
+        input: 6,
+        yield: 16
+      }];
+    }
+    const stairs = /^(.+)_stairs$/.exec(name);
+    if (stairs) {
+      const source = woodTypes.has(stairs[1])
+        ? `${stairs[1]}_planks`
+        : processedBlockSource(stairs[1]);
+      return [{ id: `minecraft:${source}`, input: 6, yield: 4 }];
+    }
+    const slab = /^(.+)_slab$/.exec(name);
+    if (slab) {
+      const source = woodTypes.has(slab[1])
+        ? `${slab[1]}_planks`
+        : processedBlockSource(slab[1]);
+      return [{ id: `minecraft:${source}`, input: 3, yield: 6 }];
+    }
+    const strippedLog = /^stripped_(.+)_log$/.exec(name);
+    if (strippedLog) {
+      return [
+        { id: `minecraft:${strippedLog[1]}_log`, input: 1, yield: 1 },
+        { id: `minecraft:${strippedLog[1]}_wood`, input: 1, yield: 1 }
+      ];
+    }
+    const strippedWood = /^stripped_(.+)_wood$/.exec(name);
+    if (strippedWood) {
+      return [
+        { id: `minecraft:${strippedWood[1]}_wood`, input: 1, yield: 1 },
+        { id: `minecraft:${strippedWood[1]}_log`, input: 1, yield: 1 }
+      ];
+    }
+    const planks = /^(.+)_planks$/.exec(name);
+    if (planks) {
+      return [
+        { id: `minecraft:${planks[1]}_log`, input: 1, yield: 4 },
+        { id: `minecraft:stripped_${planks[1]}_log`, input: 1, yield: 4 },
+        { id: `minecraft:${planks[1]}_wood`, input: 1, yield: 4 },
+        { id: `minecraft:stripped_${planks[1]}_wood`, input: 1, yield: 4 }
+      ];
+    }
+    return [];
+  }
+
   function planMaterials(dimension, requirements, recovered = new Map()) {
     const plan = new Map();
+    const directByType = new Map();
     const shortages = new Map();
+    const conversions = [];
     let emeraldNeeded = 0;
+    let totalMissing = 0;
     for (const [typeId, amount] of requirements) {
       if (amount <= 0) continue;
-      const available = countMaterial(dimension, typeId) + (recovered.get(typeId) ?? 0);
-      const direct = Math.min(available, amount);
-      if (direct) plan.set(typeId, direct);
-      const missing = amount - direct;
+      const availableExact = Math.max(0,
+        countMaterial(dimension, typeId) +
+        (recovered.get(typeId) ?? 0) -
+        (plan.get(typeId) ?? 0));
+      const direct = Math.min(availableExact, amount);
+      if (direct) {
+        plan.set(typeId, (plan.get(typeId) ?? 0) + direct);
+        directByType.set(typeId, direct);
+      }
+      let missing = amount - direct;
+      for (const alternative of materialAlternatives(typeId)) {
+        if (missing <= 0) break;
+        const sourceAvailable = Math.max(0,
+          countMaterial(dimension, alternative.id) -
+          (plan.get(alternative.id) ?? 0));
+        if (sourceAvailable <= 0) continue;
+        const batches = Math.min(
+          Math.floor(sourceAvailable / alternative.input),
+          Math.ceil(missing / alternative.yield)
+        );
+        if (!batches) continue;
+        const sourceUsed = batches * alternative.input;
+        const produced = batches * alternative.yield;
+        plan.set(alternative.id, (plan.get(alternative.id) ?? 0) + sourceUsed);
+        conversions.push({ from: alternative.id, to: typeId, used: sourceUsed, produced });
+        missing = Math.max(0, missing - produced);
+      }
       if (missing) {
         shortages.set(typeId, missing);
-        emeraldNeeded += missing;
+        totalMissing += missing;
       }
     }
     const emeraldAvailable = countMaterial(dimension, "minecraft:emerald") +
       (recovered.get("minecraft:emerald") ?? 0);
     const emeraldDirect = plan.get("minecraft:emerald") ?? 0;
     const emeraldSubstituteAvailable = Math.max(0, emeraldAvailable - emeraldDirect);
+    emeraldNeeded = Math.ceil(totalMissing / 2);
     if (emeraldSubstituteAvailable < emeraldNeeded) {
-      return { ok: false, emeraldNeeded, emeraldAvailable: emeraldSubstituteAvailable, plan, shortages };
+      return { ok: false, emeraldNeeded, totalMissing, emeraldAvailable: emeraldSubstituteAvailable, plan, direct: directByType, conversions, shortages };
     }
     if (emeraldNeeded) {
       plan.set("minecraft:emerald",
         (plan.get("minecraft:emerald") ?? 0) + emeraldNeeded);
     }
-    return { ok: true, emeraldNeeded, emeraldAvailable: emeraldSubstituteAvailable, plan, shortages };
+    return { ok: true, emeraldNeeded, totalMissing, emeraldAvailable: emeraldSubstituteAvailable, plan, direct: directByType, conversions, shortages };
   }
 
   function canStoreMaterials(dimension, materials) {
@@ -288,6 +388,64 @@ export function createArchitectChestService({ world, system, ItemStack, BlockPer
     }
   }
 
+  function prepareMaterials(dimension, requirements, recovered = new Map()) {
+    const result = planMaterials(dimension, requirements, recovered);
+    if (!result.ok) {
+      console.warn(`${LOG} material preparation unavailable: conversions=${result.conversions.length} shortages=${[...result.shortages].map(([id, amount]) => `${id}x${amount}`).join(",")} emerald=${result.emeraldAvailable}/${result.emeraldNeeded}`);
+      return false;
+    }
+    const inputs = new Map();
+    const outputs = new Map();
+    for (const conversion of result.conversions) {
+      console.warn(`${LOG} material conversion: ${conversion.from} x${conversion.used} -> ${conversion.to} x${conversion.produced}`);
+      inputs.set(conversion.from, (inputs.get(conversion.from) ?? 0) + conversion.used);
+      outputs.set(conversion.to, (outputs.get(conversion.to) ?? 0) + conversion.produced);
+    }
+    if (result.emeraldNeeded) {
+      inputs.set("minecraft:emerald",
+        (inputs.get("minecraft:emerald") ?? 0) + result.emeraldNeeded);
+      for (const [typeId, amount] of result.shortages) {
+        console.warn(`${LOG} emerald conversion: minecraft:emerald x${Math.ceil(amount / 2)} -> ${typeId} x${amount}`);
+        outputs.set(typeId, (outputs.get(typeId) ?? 0) + amount);
+      }
+    }
+    if (outputs.size === 0) {
+      console.warn(`${LOG} material preparation complete: direct materials only`);
+      return true;
+    }
+    const snapshots = [];
+    try {
+      for (const [typeId, amount] of inputs) {
+        let remaining = amount;
+        for (const container of loadedContainers(dimension)) {
+          for (let slot = 0; slot < container.size && remaining > 0; slot++) {
+            const item = container.getItem(slot);
+            if (item?.typeId !== typeId) continue;
+            const taken = Math.min(remaining, item.amount);
+            snapshots.push({ container, slot, item });
+            container.setItem(slot, taken < item.amount
+              ? new ItemStack(typeId, item.amount - taken)
+              : undefined);
+            remaining -= taken;
+          }
+          if (remaining === 0) break;
+        }
+        if (remaining) throw new Error(`conversion input changed: ${typeId}`);
+      }
+      if (!storeMaterials(dimension, outputs)) {
+        throw new Error("converted output could not be stored");
+      }
+      console.warn(`${LOG} material preparation complete: inputs=${[...inputs].map(([id, amount]) => `${id}x${amount}`).join(",")} outputs=${[...outputs].map(([id, amount]) => `${id}x${amount}`).join(",")}`);
+      return true;
+    } catch (error) {
+      for (const snapshot of snapshots.reverse()) {
+        snapshot.container.setItem(snapshot.slot, snapshot.item);
+      }
+      console.warn(`${LOG} material preparation rolled back: ${error}`);
+      return false;
+    }
+  }
+
   function beforeBreak(event) {
     if (event.block.typeId !== BLOCK) return;
     const pos = positionOf(event.block);
@@ -335,6 +493,6 @@ export function createArchitectChestService({ world, system, ItemStack, BlockPer
 
   return {
     capturePlacement, placed, beforeBreak, countMaterial, planMaterials, consumeMaterials,
-    canStoreMaterials, storeMaterials, hasRegisteredChests, nearestAccessPoint
+    canStoreMaterials, storeMaterials, prepareMaterials, hasRegisteredChests, nearestAccessPoint
   };
 }

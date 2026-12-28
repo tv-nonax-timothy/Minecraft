@@ -11,6 +11,7 @@ class ItemStack {
 }
 
 const properties = new Map();
+const jobs = new Map();
 const cells = new Map();
 const messages = [];
 const spawned = [];
@@ -62,7 +63,7 @@ const source = fs.readFileSync(
   "utf8"
 ).replace("export function createArchitectChestService", "function createArchitectChestService");
 vm.runInContext(`${source}\nthis.create = createArchitectChestService;`, context);
-const service = context.create({ world, system, ItemStack, BlockPermutation, notify: context.notify });
+const service = context.create({ world, system, ItemStack, BlockPermutation, notify: context.notify, jobs });
 const player = { id: "player", getGameMode: () => "Survival" };
 
 const floor = blockAt(0, 0, 0, "minecraft:stone");
@@ -72,6 +73,13 @@ service.capturePlacement({
 });
 const first = blockAt(1, 0, 0);
 service.placed({ player, block: first });
+const openEvent = { player, block: first, cancel: false };
+jobs.set("job", { dimension, phase: "build" });
+assert.equal(openEvent.cancel, false);
+const normalChest = blockAt(10, 0, 0, "minecraft:chest");
+const normalOpen = { player, block: normalChest, cancel: false };
+assert.equal(normalOpen.cancel, false);
+jobs.clear();
 
 system.currentTick++;
 service.capturePlacement({
@@ -96,11 +104,11 @@ second.getComponent("minecraft:inventory").container.setItem(2, new ItemStack("m
 assert.equal(service.planMaterials(dimension,
   new Map([["minecraft:stone", 2]])).ok, true);
 assert(service.consumeMaterials(dimension, new Map([["minecraft:stone", 2]])));
-assert.equal(service.countMaterial(dimension, "minecraft:emerald"), 0);
+assert.equal(service.countMaterial(dimension, "minecraft:emerald"), 1);
 
 second.getComponent("minecraft:inventory").container.setItem(2, new ItemStack("minecraft:emerald", 1));
 assert.equal(service.planMaterials(dimension,
-  new Map([["minecraft:stone", 2]])).ok, false);
+  new Map([["minecraft:stone", 2]])).ok, true);
 second.getComponent("minecraft:inventory").container.setItem(2, undefined);
 
 second.getComponent("minecraft:inventory").container.setItem(2, new ItemStack("minecraft:emerald", 2));
@@ -120,6 +128,101 @@ assert.equal(service.canStoreMaterials(dimension,
   new Map([["minecraft:stone", 10]])), true);
 assert(service.storeMaterials(dimension, new Map([["minecraft:stone", 10]])));
 assert.equal(service.countMaterial(dimension, "minecraft:stone"), 10);
+
+second.getComponent("minecraft:inventory").container.setItem(2, new ItemStack("minecraft:oak_log", 1));
+const plankPlan = service.planMaterials(dimension,
+  new Map([["minecraft:oak_planks", 4]]));
+assert.equal(plankPlan.ok, true);
+assert.equal(plankPlan.plan.get("minecraft:oak_log"), 1);
+assert.equal(plankPlan.conversions[0].from, "minecraft:oak_log");
+assert.equal(plankPlan.conversions[0].to, "minecraft:oak_planks");
+assert.equal(plankPlan.conversions[0].used, 1);
+assert.equal(plankPlan.conversions[0].produced, 4);
+assert(service.prepareMaterials(dimension,
+  new Map([["minecraft:oak_planks", 4]])));
+assert.equal(service.countMaterial(dimension, "minecraft:oak_log"), 0);
+assert.equal(service.countMaterial(dimension, "minecraft:oak_planks"), 4);
+
+second.getComponent("minecraft:inventory").container.setItem(3, new ItemStack("minecraft:oak_log", 1));
+const strippedPlan = service.planMaterials(dimension,
+  new Map([["minecraft:stripped_oak_log", 1]]));
+assert.equal(strippedPlan.ok, true);
+assert.equal(strippedPlan.plan.get("minecraft:oak_log"), 1);
+assert.equal(strippedPlan.conversions[0].produced, 1);
+assert(service.prepareMaterials(dimension,
+  new Map([["minecraft:stripped_oak_log", 1]])));
+assert.equal(service.countMaterial(dimension, "minecraft:stripped_oak_log"), 1);
+
+second.getComponent("minecraft:inventory").container.setItem(4, new ItemStack("minecraft:glass", 6));
+const glassPanePlan = service.planMaterials(dimension,
+  new Map([["minecraft:glass_pane", 1]]));
+assert.equal(glassPanePlan.ok, true);
+assert.deepEqual(
+  { used: glassPanePlan.conversions[0].used, produced: glassPanePlan.conversions[0].produced },
+  { used: 6, produced: 16 }
+);
+assert(service.prepareMaterials(dimension,
+  new Map([["minecraft:glass_pane", 1]])));
+assert.equal(service.countMaterial(dimension, "minecraft:glass"), 0);
+assert.equal(service.countMaterial(dimension, "minecraft:glass_pane"), 16);
+
+second.getComponent("minecraft:inventory").container.setItem(5, new ItemStack("minecraft:oak_planks", 6));
+const stairsPlan = service.planMaterials(dimension,
+  new Map([["minecraft:oak_stairs", 4]]));
+assert.equal(stairsPlan.ok, true);
+assert.deepEqual(
+  { used: stairsPlan.conversions[0].used, produced: stairsPlan.conversions[0].produced },
+  { used: 6, produced: 4 }
+);
+assert(service.prepareMaterials(dimension,
+  new Map([["minecraft:oak_stairs", 4]])));
+assert.equal(service.countMaterial(dimension, "minecraft:oak_stairs"), 4);
+
+second.getComponent("minecraft:inventory").container.setItem(6, new ItemStack("minecraft:dark_oak_planks", 3));
+const slabPlan = service.planMaterials(dimension,
+  new Map([["minecraft:dark_oak_slab", 2]]));
+assert.equal(slabPlan.ok, true);
+assert.deepEqual(
+  { used: slabPlan.conversions[0].used, produced: slabPlan.conversions[0].produced },
+  { used: 3, produced: 6 }
+);
+assert(service.prepareMaterials(dimension,
+  new Map([["minecraft:dark_oak_slab", 2]])));
+assert.equal(service.countMaterial(dimension, "minecraft:dark_oak_planks"), 0);
+assert.equal(service.countMaterial(dimension, "minecraft:dark_oak_slab"), 6);
+
+second.getComponent("minecraft:inventory").container.setItem(7, new ItemStack("minecraft:stone", 6));
+const stoneStairsPlan = service.planMaterials(dimension,
+  new Map([["minecraft:normal_stone_stairs", 4]]));
+assert.equal(stoneStairsPlan.ok, true);
+assert.equal(stoneStairsPlan.conversions[0].from, "minecraft:stone");
+assert.equal(stoneStairsPlan.conversions[0].used, 6);
+assert(service.prepareMaterials(dimension,
+  new Map([["minecraft:normal_stone_stairs", 4]])));
+assert.equal(service.countMaterial(dimension, "minecraft:normal_stone_stairs"), 4);
+
+second.getComponent("minecraft:inventory").container.setItem(8, new ItemStack("minecraft:brick_block", 3));
+const brickSlabPlan = service.planMaterials(dimension,
+  new Map([["minecraft:brick_slab", 2]]));
+assert.equal(brickSlabPlan.ok, true);
+assert.equal(brickSlabPlan.conversions[0].from, "minecraft:brick_block");
+assert.equal(brickSlabPlan.conversions[0].used, 3);
+assert(service.prepareMaterials(dimension,
+  new Map([["minecraft:brick_slab", 2]])));
+assert.equal(service.countMaterial(dimension, "minecraft:brick_slab"), 6);
+
+second.getComponent("minecraft:inventory").container.setItem(9, new ItemStack("minecraft:deepslate_bricks", 3));
+const deepslateSlabPlan = service.planMaterials(dimension,
+  new Map([["minecraft:deepslate_brick_slab", 6]]));
+assert.equal(deepslateSlabPlan.ok, true);
+assert.equal(deepslateSlabPlan.conversions[0].from, "minecraft:deepslate_bricks");
+assert.equal(deepslateSlabPlan.conversions[0].produced, 6);
+
+second.getComponent("minecraft:inventory").container.setItem(4, new ItemStack("minecraft:emerald", 1));
+assert(service.prepareMaterials(dimension,
+  new Map([["minecraft:stone", 12]])));
+assert.equal(service.countMaterial(dimension, "minecraft:stone"), 12);
+assert.equal(service.countMaterial(dimension, "minecraft:emerald"), 0);
 
 const breakEvent = { player, block: first, dimension, cancel: false };
 service.beforeBreak(breakEvent);

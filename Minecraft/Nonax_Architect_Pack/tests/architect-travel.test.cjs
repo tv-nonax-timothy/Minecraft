@@ -168,7 +168,8 @@ function reset() {
   assert.equal(actor.teleports.length, 0);
   assert.equal(jobs.has(job.player.id), false);
   assert.equal(dimension.markers[0].isValid, false);
-  assert(job.messages.some((message) => typeof message === "string" && message.includes("中断")));
+  assert(job.messages.some((message) =>
+    message?.rawtext?.[1]?.translate === "nonax.architect.conversation.cancelled_detail"));
   assert(actor.events.includes("nonax:stop_work"));
 }
 
@@ -182,8 +183,10 @@ function reset() {
   tickJobs();
   assert.equal(jobs.has(job.player.id), false);
   assert.equal(dimension.markers[0].isValid, false);
-  assert.equal(job.messages.filter((message) => message.rawtext).length, 1);
-  assert(job.messages.some((message) => typeof message === "string" && message.includes("中断")));
+  assert.equal(job.messages.filter((message) => message.rawtext).length, 2);
+  assert(job.messages.some((message) =>
+    message?.rawtext?.[1]?.translate === "nonax.architect.conversation.cancelled" ||
+    message?.rawtext?.[1]?.translate === "nonax.architect.conversation.cancelled_detail"));
 }
 
 {
@@ -193,7 +196,8 @@ function reset() {
   jobs.set(job.player.id, job);
   tickJobs();
   assert.equal(jobs.has(job.player.id), false);
-  assert(job.messages.some((message) => typeof message === "string" && message.includes("中断")));
+  assert(job.messages.some((message) =>
+    message?.rawtext?.[1]?.translate === "nonax.architect.conversation.cancelled_detail"));
   assert(actor.events.includes("nonax:stop_work"));
 }
 

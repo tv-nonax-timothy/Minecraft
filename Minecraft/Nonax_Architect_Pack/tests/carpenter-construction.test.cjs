@@ -31,6 +31,8 @@ const chestService = {
     ok: true, shortages: new Map(), emeraldAvailable: 0, emeraldNeeded: 0,
     plan: new Map(requirements)
   }),
+  prepareMaterials: () => true,
+  countMaterial: (dimension, typeId) => typeId ? 64 : 0,
   consumeMaterials: () => { chestConsumptionCalls++; return true; }
 };
 const warnings = [];
@@ -43,8 +45,8 @@ const context = vm.createContext({
 });
 const source = fs.readFileSync(path.join(__dirname, "../behavior_pack/Nonax_Architect_Pack/scripts/main.js"), "utf8")
   .replace(/^import .*;\r?\n/gm, "");
-vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, initializeCarpenters, stepCarpenterMoves, finishJob, carpenterGroundSafe, scaffoldTargetSafe, removeTemporaries, retryPendingTemporaries, forgetChangedTemporary, beginMaterialFetch, stepMaterialFetch };`, context);
-const { jobs, tickJobs, initializeCarpenters, stepCarpenterMoves, finishJob, carpenterGroundSafe, scaffoldTargetSafe, removeTemporaries, retryPendingTemporaries, forgetChangedTemporary, beginMaterialFetch, stepMaterialFetch } = context.api;
+vm.runInContext(`${source}\nthis.api = { jobs, tickJobs, initializeCarpenters, stepCarpenterMoves, finishJob, carpenterGroundSafe, scaffoldTargetSafe, removeTemporaries, retryPendingTemporaries, forgetChangedTemporary, beginMaterialFetch, stepMaterialFetch, removeCarpenterDestination };`, context);
+const { jobs, tickJobs, initializeCarpenters, stepCarpenterMoves, finishJob, carpenterGroundSafe, scaffoldTargetSafe, removeTemporaries, retryPendingTemporaries, forgetChangedTemporary, beginMaterialFetch, stepMaterialFetch, removeCarpenterDestination } = context.api;
 
 let markerId = 0;
 function dimension(surface = 0) {
@@ -165,6 +167,7 @@ function damagedScaffoldJob(workerCount = 1) {
   system.currentTick = job.materialFetchNextTick;
   beginMaterialFetch(job);
   assert(job.materialFetch);
+  assert.equal(job.carpenterMoves, undefined);
   assert(events.some((entry) => entry.includes("fetcher:nonax:start_carpenter_travel")));
   worker.location = { ...job.materialFetch.target };
   worker.isOnGround = true;
@@ -172,13 +175,82 @@ function damagedScaffoldJob(workerCount = 1) {
   assert.equal(job.materialFetch.phase, "returning");
   assert(events.some((entry) => entry.includes("fetcher:nonax:carry_material")));
   assert(job.player.messages.some((message) => message.rawtext?.some((part) =>
-    part.translate === "nonax.architect.conversation.fetching_materials")));
+    part.translate === "nonax.architect.conversation.fetch_command_1")));
+  assert(job.player.messages.some((message) => message.rawtext?.some((part) =>
+    part.translate === "nonax.architect.conversation.fetch_ack_1")));
   assert.equal(job.carriedMaterials.get("minecraft:planks"), 1);
   assert.equal(chestConsumptionCalls, 0);
   worker.location = { ...job.materialFetch.returnTarget };
   stepMaterialFetch(job);
   assert.equal(job.materialFetch, undefined);
   assert(events.some((entry) => entry.includes("fetcher:nonax:start_carpenter_work")));
+  assert(job.player.messages.some((message) => message.rawtext?.some((part) =>
+    part.translate === "nonax.architect.conversation.fetch_command_1")));
+  assert(job.player.messages.some((message) => message.rawtext?.some((part) =>
+    part.translate === "nonax.architect.conversation.fetch_ack_1")));
+}
+
+{
+  reset();
+  const dim = dimension(), worker = actor("scaffold-fetcher", dim), job = makeJob(dim, [worker], 2);
+  carpenters = [worker];
+  job.queue = [
+    { pos: { x: 0, y: 1, z: 0 }, id: "minecraft:planks" },
+    { pos: { x: 1, y: 1, z: 0 }, id: "minecraft:planks" }
+  ];
+  jobs.set(job.player.id, job);
+  initializeCarpenters(job);
+  while (job.phase !== "build") tick();
+  registeredChests = true;
+  job.carpenterMoves = undefined;
+  job.carpenterDestination = undefined;
+  properties.delete("nonax:carpenter_marker");
+  worker.location = { x: job.carpenterGround[0].x, y: job.carpenterGround[0].y + 3, z: job.carpenterGround[0].z };
+  job.index = 1;
+  system.currentTick = job.materialFetchNextTick;
+  beginMaterialFetch(job);
+  assert.equal(job.materialFetch?.phase, "descending");
+  assert.equal(job.materialFetch?.descended, true);
+  assert.notDeepEqual(worker.location, { ...job.carpenterGround[0] });
+  assert.equal(events.some((entry) => entry.includes("scaffold-fetcher:teleport")), false);
+  worker.location = { ...job.materialFetch.target };
+  worker.isOnGround = true;
+  stepMaterialFetch(job);
+  assert.equal(job.materialFetch.phase, "to_chest");
+  assert.notDeepEqual(job.materialFetch.target, job.materialFetch.returnTarget);
+}
+
+{
+  reset();
+  const dim = dimension(), worker = actor("fetch-after-stale", dim), job = makeJob(dim, [worker]);
+  carpenters = [worker];
+  jobs.set(job.player.id, job);
+  initializeCarpenters(job);
+  while (job.phase !== "build") tick();
+  registeredChests = true;
+  job.carpenterMoves = undefined;
+  job.carpenterDestination = undefined;
+  properties.set("nonax:carpenter_marker", "already-despawned-marker");
+  job.index = 1;
+  system.currentTick = job.materialFetchNextTick;
+  beginMaterialFetch(job);
+  assert(job.materialFetch);
+  assert.equal(properties.get("nonax:carpenter_marker"), job.materialFetch.marker.id);
+  assert(warnings.some((message) =>
+    message.includes("stale carpenter destination reservation cleared")));
+}
+
+{
+  reset();
+  const dim = dimension(), worker = actor("invalid-marker", dim), job = makeJob(dim, [worker], 2);
+  carpenters = [worker];
+  jobs.set(job.player.id, job);
+  initializeCarpenters(job);
+  const marker = { id: "invalid", isValid: false };
+  job.carpenterDestination = marker;
+  removeCarpenterDestination(job);
+  assert.equal(job.carpenterDestination, undefined);
+  assert(jobs.has(job.player.id));
 }
 
 {
@@ -220,6 +292,7 @@ for (const state of ["moving", "working"]) {
   dim.getBlock(broken).typeId = "minecraft:air";
   forgetChangedTemporary({ block: { location: broken }, dimension: dim });
   const before = job.index;
+  tick();
   tick();
   assert(warnings.some((line) => line.includes("carpenter fallback to ground")));
   assert.deepEqual(workers[0].location, { ...job.carpenterGround[0] });
@@ -461,8 +534,8 @@ for (const state of ["moving", "working"]) {
   jobs.set(job.player.id, job);
   initializeCarpenters(job);
   for (let i = 0; i < 120; i++) tick(false);
-  assert(events.some((e) => e.includes("timeout:teleport")));
-  assert(warnings.some((e) => e.includes("carpenter travel timed out")));
+  assert(!events.some((e) => e.includes("timeout:teleport")));
+  assert(warnings.some((e) => e.includes("carpenter travel timed out; retrying on foot")));
 }
 
 {
@@ -532,8 +605,9 @@ for (const state of ["moving", "working"]) {
   jobs.set(job.player.id, job);
   initializeCarpenters(job);
   for (let i = 0; i < 105; i++) tick();
-  assert(!events.some((e) => e.startsWith("marker:")));
-  assert(warnings.some((e) => e.includes("carpenter marker unavailable")));
+  assert(events.some((e) => e.startsWith("marker:")));
+  assert(warnings.some((e) =>
+    e.includes("stale carpenter destination reservation cleared")));
   for (let i = 0; i < 105; i++) tick();
   assert(!jobs.has(job.player.id));
   assert.equal(worker.getDynamicProperty("nonax:carpenter_recovery"), undefined);
